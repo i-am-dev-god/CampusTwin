@@ -2016,3 +2016,161 @@ html, body { overflow-x: clip; }
   .auth-role-option { transition: none; }
 }
 .sidebar-user-role { color: #b3c49e !important; font-size: 8px !important; letter-spacing: .1px; }
+
+/* Make the leader profile a first-class, visible path from the dashboard and Clubs. */
+.nav-link-leader {
+  border: 1px solid rgba(211, 255, 135, .14);
+  color: #d9e7ce;
+  background: linear-gradient(100deg, rgba(207, 245, 161, .09), rgba(255, 255, 255, .025));
+}
+.nav-link-leader > svg { color: #d9ff7b; }
+.nav-link-leader:hover { border-color: rgba(211, 255, 135, .27); background: linear-gradient(100deg, rgba(207, 245, 161, .16), rgba(255, 255, 255, .045)); }
+.nav-leader-badge { flex: 0 0 auto; padding: 3px 5px; border: 1px solid rgba(211, 255, 135, .17); border-radius: 5px; color: #d9ff7b; background: rgba(217, 255, 123, .07); font-size: 6px; font-weight: 800; letter-spacing: .65px; transition: transform .2s ease, background .2s ease; }
+.nav-link-leader:hover .nav-leader-badge { transform: translateX(2px); background: rgba(217, 255, 123, .13); }
+
+.club-leader-prompt {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  padding: 17px 19px;
+  border: 1px solid #dce5d2;
+  border-radius: 15px;
+  background: linear-gradient(112deg, #fffefa 0%, #f5f8ef 55%, #eff6eb 100%);
+  box-shadow: 0 8px 24px rgba(39, 56, 42, .055);
+  animation: club-leader-prompt-enter .68s cubic-bezier(.2, .8, .2, 1) both;
+}
+.club-leader-prompt::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(112deg, transparent 15%, rgba(255, 255, 255, .72) 45%, transparent 72%);
+  background-size: 220% 100%;
+  content: '';
+  pointer-events: none;
+  animation: club-leader-prompt-shimmer 6.8s ease-in-out infinite;
+}
+.club-leader-prompt-icon {
+  position: relative;
+  width: 47px;
+  height: 47px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 1px solid #dce8ce;
+  border-radius: 14px;
+  color: #617d48;
+  background: linear-gradient(145deg, #f5f9ec, #eaf2dc);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 5px 12px rgba(81, 103, 60, .08);
+}
+.club-leader-prompt-icon::after {
+  position: absolute;
+  inset: -5px;
+  border: 1px solid rgba(121, 151, 87, .33);
+  border-radius: 17px;
+  content: '';
+  pointer-events: none;
+  animation: club-leader-icon-ring 2.8s ease-out infinite;
+}
+.club-leader-prompt-copy { position: relative; z-index: 1; min-width: 0; }
+.club-leader-prompt-copy > small { color: #7d9169; font-size: 8px; font-weight: 800; letter-spacing: 1px; }
+.club-leader-prompt-copy h2 { margin: 4px 0 4px; color: #2e3c33; font-family: 'Space Grotesk Variable', sans-serif; font-size: 16px; font-weight: 650; letter-spacing: -.4px; line-height: 1.25; }
+.club-leader-prompt-copy p { max-width: 650px; margin: 0; color: #718074; font-size: 10px; line-height: 1.55; }
+.club-leader-prompt-actions { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.club-leader-prompt-tag { display: inline-flex; align-items: center; gap: 5px; color: #78866d; font-size: 7px; font-weight: 800; letter-spacing: .75px; white-space: nowrap; }
+.club-leader-prompt-tag::before { width: 5px; height: 5px; border-radius: 50%; background: #9caf75; box-shadow: 0 0 0 3px rgba(156, 175, 117, .13); content: ''; }
+.club-leader-prompt-tag-local { color: #85794f; }
+.club-leader-prompt-tag-local::before { background: #c4aa61; box-shadow: 0 0 0 3px rgba(196, 170, 97, .15); }
+.club-leader-prompt-actions > button { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 11px; border: 1px solid #d8e4c8; border-radius: 8px; color: #405633; background: #f8fbf2; cursor: pointer; font-size: 9px; font-weight: 750; white-space: nowrap; transition: transform .2s ease, border-color .2s ease, background .2s ease, box-shadow .2s ease; }
+.club-leader-prompt-actions > button:hover { transform: translateY(-2px); border-color: #b9cca2; background: #fff; box-shadow: 0 8px 17px rgba(78, 105, 57, .12); }
+.club-leader-prompt-actions > button:active { transform: translateY(0) scale(.98); }
+.club-leader-prompt-actions > button svg { transition: transform .2s ease; }
+.club-leader-prompt-actions > button:hover svg { transform: translateX(4px); }
+.club-leader-prompt-dashboard { margin-top: -7px; }
+.club-leader-prompt-clubs { margin-top: -8px; }
+
+.avatar-topbar {
+  padding: 0;
+  border: 1px solid rgba(122, 145, 99, .2);
+  cursor: pointer;
+  transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s ease;
+}
+.avatar-topbar:hover { transform: translateY(-1px) scale(1.08); box-shadow: 0 0 0 4px rgba(143, 168, 110, .2), 0 6px 15px rgba(44, 62, 48, .13); }
+.avatar-topbar:active { transform: scale(.96); }
+
+.leader-profile-page > .leader-page-intro { animation: leader-profile-enter .54s cubic-bezier(.2, .8, .2, 1) both; }
+.leader-profile-page > .leader-profile-identity { animation: leader-profile-enter .56s .07s cubic-bezier(.2, .8, .2, 1) both; }
+.leader-profile-page > .leader-local-notice,
+.leader-profile-page > .leader-storage-notice { animation: leader-profile-enter .56s .12s cubic-bezier(.2, .8, .2, 1) both; }
+.leader-profile-page > .leader-profile-grid { animation: leader-profile-enter .58s .16s cubic-bezier(.2, .8, .2, 1) both; }
+.leader-profile-page > .leader-request-history { animation: leader-profile-enter .58s .24s cubic-bezier(.2, .8, .2, 1) both; }
+.leader-panel, .leader-request-history { transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
+.leader-panel:hover, .leader-request-history:hover { transform: translateY(-2px); border-color: #d9e2d0; box-shadow: 0 13px 30px rgba(34, 49, 41, .08); }
+.leader-status-pill { animation: leader-status-pop .42s cubic-bezier(.2, .85, .25, 1.2) both; }
+.leader-history-item { transition: transform .18s ease, background .18s ease; }
+.leader-history-item:hover { transform: translateX(3px); background: #fcfdf9; }
+.auth-role-option-selected { transform: translateX(2px); box-shadow: 0 5px 13px rgba(84, 106, 64, .08); animation: auth-role-choice-pop .42s cubic-bezier(.2, .85, .25, 1.2) both; }
+.auth-role-option-selected .auth-role-option-icon { animation: auth-role-icon-pop .42s cubic-bezier(.2, .85, .25, 1.2) both; }
+
+@keyframes club-leader-prompt-enter {
+  from { opacity: 0; transform: translateY(14px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes club-leader-prompt-shimmer {
+  0%, 68%, 100% { background-position: 120% 0; opacity: .25; }
+  82% { background-position: -60% 0; opacity: .8; }
+}
+@keyframes club-leader-icon-ring {
+  0% { opacity: 0; transform: scale(.86); }
+  24% { opacity: .55; }
+  100% { opacity: 0; transform: scale(1.24); }
+}
+@keyframes leader-profile-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes leader-status-pop {
+  from { opacity: .35; transform: scale(.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes auth-role-choice-pop {
+  0% { transform: translateX(2px) scale(.985); }
+  60% { transform: translateX(2px) scale(1.012); }
+  100% { transform: translateX(2px) scale(1); }
+}
+@keyframes auth-role-icon-pop {
+  0% { transform: scale(.9) rotate(-8deg); }
+  65% { transform: scale(1.12) rotate(3deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+@media (max-width: 760px) {
+  .club-leader-prompt { grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 15px; }
+  .club-leader-prompt-actions { align-items: flex-start; grid-column: 2; flex-direction: row; }
+}
+@media (max-width: 520px) {
+  .club-leader-prompt { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
+  .club-leader-prompt-icon { width: 40px; height: 40px; border-radius: 12px; }
+  .club-leader-prompt-copy h2 { font-size: 15px; }
+  .club-leader-prompt-actions { grid-column: 1; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; width: 100%; }
+  .club-leader-prompt-actions > button { min-height: 35px; }
+  .leader-profile-page > .leader-page-intro,
+  .leader-profile-page > .leader-profile-identity,
+  .leader-profile-page > .leader-local-notice,
+  .leader-profile-page > .leader-storage-notice,
+  .leader-profile-page > .leader-profile-grid,
+  .leader-profile-page > .leader-request-history { animation-delay: 0s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .club-leader-prompt, .club-leader-prompt::before, .club-leader-prompt-icon::after,
+  .leader-profile-page > *, .leader-panel, .leader-request-history, .leader-status-pill,
+  .leader-history-item, .nav-leader-badge, .nav-link-leader, .auth-role-option, .auth-role-option-selected .auth-role-option-icon,
+  .club-leader-prompt-actions > button, .club-leader-prompt-actions > button svg, .avatar-topbar { animation: none !important; transition: none !important; }
+  .club-leader-prompt-actions > button:hover, .club-leader-prompt-actions > button:hover svg,
+  .avatar-topbar:hover, .leader-panel:hover, .leader-request-history:hover, .leader-history-item:hover { transform: none !important; }
+}

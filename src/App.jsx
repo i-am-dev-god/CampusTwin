@@ -440,12 +440,13 @@ function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, is
               {section.items.map(({ id, label, icon: NavIcon }) => (
                 <button
                   key={id}
-                  className={`nav-link${activePage === id ? ' nav-link-active' : ''}`}
+                  className={`nav-link${activePage === id ? ' nav-link-active' : ''}${id === 'leaderProfile' ? ' nav-link-leader' : ''}`}
                   onClick={() => navigate(id)}
                   aria-current={activePage === id ? 'page' : undefined}
                 >
                   <NavIcon size={18} strokeWidth={1.8} />
                   <span>{label}</span>
+                  {id === 'leaderProfile' && <span className="nav-leader-badge">PROFILE</span>}
                   {id === 'announcements' && unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}
                   {id === 'class' && unreadClassUpdateCount > 0 && <span className="nav-count nav-count-class" aria-label={`${unreadClassUpdateCount} new class updates`}>{unreadClassUpdateCount}</span>}
                   {activePage === id && <span className="nav-active-mark" />}
@@ -529,7 +530,7 @@ function UpdateLogPage() {
   );
 }
 
-function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
+function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, onOpenLeaderProfile, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -596,7 +597,7 @@ function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotification
             {unreadCount > 0 && <span className="notification-dot" />}
           </button>
         </div>
-        <span className="avatar avatar-topbar" title={developerMode ? 'Developer preview · local only' : authConfigured ? userName : 'Local demo profile'} aria-label={developerMode ? 'Developer preview, local only' : authConfigured ? `Signed in as ${userName}` : 'Demo student profile'}>{userInitials}</span>
+        <button className="avatar avatar-topbar" type="button" onClick={onOpenLeaderProfile} title="Open your club leader profile and verification status" aria-label="Open club leader profile">{userInitials}</button>
       </div>
     </header>
   );
@@ -633,7 +634,7 @@ function NotificationPanel({ unreadCount, unreadClassUpdates, readAnnouncements,
   );
 }
 
-function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, readAnnouncements, eventList, unreadClassUpdates, displayName }) {
+function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, readAnnouncements, eventList, unreadClassUpdates, displayName, profileRole, onOpenLeaderProfile, isLocalPreview }) {
   const date = getDateParts(0);
   const unreadCount = announcements.filter((item) => !readAnnouncements.has(item.id)).length;
   const shortcuts = [
@@ -681,6 +682,8 @@ function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, r
         </div>
       </section>
 
+      <ClubLeaderPrompt profileRole={profileRole} onOpen={onOpenLeaderProfile} isLocalPreview={isLocalPreview} variant="dashboard" />
+
       <div className="content-grid overview-content-grid">
         <section className="surface-card upcoming-panel">
           <div className="section-heading">
@@ -707,6 +710,26 @@ function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, r
 
       <footer className="content-footer"><span>CampusTwin <i>·</i> Student portal</span><span>Preview with sample campus content</span></footer>
     </div>
+  );
+}
+
+function ClubLeaderPrompt({ profileRole, onOpen, isLocalPreview = false, variant = 'clubs' }) {
+  const hasSelectedLeaderRole = profileRole === 'club-leader';
+  return (
+    <section className={`club-leader-prompt club-leader-prompt-${variant}`} aria-label="Club leader profile access">
+      <span className="club-leader-prompt-icon"><ShieldCheck size={21} /></span>
+      <div className="club-leader-prompt-copy">
+        <small>{hasSelectedLeaderRole ? 'YOUR CLUB LEADER PROFILE' : 'FOR CLUB LEADERS'}</small>
+        <h2>{hasSelectedLeaderRole ? 'Finish setting up your leader profile' : 'Lead a club or student group?'}</h2>
+        <p>{isLocalPreview
+          ? 'Explore the request flow in this local preview. Nothing is sent or verified.'
+          : 'Link your group, request verification, and track the review status. Choosing a role alone never grants access.'}</p>
+      </div>
+      <div className="club-leader-prompt-actions">
+        <span className={`club-leader-prompt-tag${isLocalPreview ? ' club-leader-prompt-tag-local' : ''}`}>{isLocalPreview ? 'LOCAL PREVIEW' : 'VERIFICATION REQUIRED'}</span>
+        <button type="button" onClick={onOpen}>{hasSelectedLeaderRole ? 'Continue setup' : 'Open leader profile'}<ArrowRight size={15} /></button>
+      </div>
+    </section>
   );
 }
 
@@ -858,7 +881,7 @@ function EventCard({ event, onOpen, registered }) {
   );
 }
 
-function ClubsPage({ clubsJoined, onToggleClub, onOpenClub, onOpenEvent, eventList, onPostEvent }) {
+function ClubsPage({ clubsJoined, onToggleClub, onOpenClub, onOpenEvent, eventList, onPostEvent, profileRole, onOpenLeaderProfile, isLocalPreview }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('All groups');
   const categories = ['All groups', 'Technology', 'Arts & culture', 'Ideas & debate', 'Environment', 'Music'];
@@ -873,6 +896,7 @@ function ClubsPage({ clubsJoined, onToggleClub, onOpenClub, onOpenEvent, eventLi
   return (
     <div className="page-stack">
       <PageIntro eyebrow="STUDENT PORTAL / STUDENT GROUPS" title="Clubs & student groups" action={onPostEvent ? <button className="button button-outline club-post-event" onClick={onPostEvent}><CalendarDays size={15} /> Post a club event</button> : undefined} />
+      <ClubLeaderPrompt profileRole={profileRole} onOpen={onOpenLeaderProfile} isLocalPreview={isLocalPreview} variant="clubs" />
       <section className="club-glance" aria-labelledby="club-glance-title">
         <div className="club-glance-heading"><div><p className="section-overline">AT A GLANCE</p><h2 id="club-glance-title">Nearest club events</h2></div></div>
         <div className="club-glance-columns" aria-hidden="true"><span>Date</span><span>Club</span><span>Event</span><span>Location</span></div>
@@ -1971,13 +1995,13 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   const canPostClubEvents = developerMode; // A local-only capability for the Developer Mode preview; not real authorization.
   let currentPage;
   if (activePage === 'events') currentPage = <EventsPage onOpenEvent={openEvent} registeredEvents={registeredEvents} eventList={eventList} />;
-  else if (activePage === 'clubs') currentPage = <ClubsPage clubsJoined={clubsJoined} onToggleClub={(club) => { const wasJoined = clubsJoined.has(club.id); toggleClub(club); if (!wasJoined) showToast(`Your membership status for ${club.name} was updated.`); }} onOpenClub={openClub} onOpenEvent={openEvent} eventList={eventList} onPostEvent={canPostClubEvents ? openPostEvent : undefined} />;
+  else if (activePage === 'clubs') currentPage = <ClubsPage clubsJoined={clubsJoined} onToggleClub={(club) => { const wasJoined = clubsJoined.has(club.id); toggleClub(club); if (!wasJoined) showToast(`Your membership status for ${club.name} was updated.`); }} onOpenClub={openClub} onOpenEvent={openEvent} eventList={eventList} onPostEvent={canPostClubEvents ? openPostEvent : undefined} profileRole={user?.user_metadata?.campustwin_profile_role} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
   else if (activePage === 'leaderProfile') currentPage = <ClubLeaderProfilePage user={user} developerMode={developerMode} />;
   else if (activePage === 'class') currentPage = <ClassPage roleMode={roleMode} classUpdates={classUpdates} unreadClassUpdateIds={unreadClassUpdateIds} completedTasks={completedClassTasks} onToggleTask={toggleClassTask} onPostUpdate={openPostClassUpdate} onRemoveUpdate={removeClassUpdate} onMarkUpdatesRead={markAllClassUpdatesRead} clockNow={clockNow} />;
   else if (activePage === 'directory') currentPage = <DirectoryPage />;
   else if (activePage === 'announcements') currentPage = <AnnouncementsPage readAnnouncements={readAnnouncements} onReadNotice={setNoticeRead} onAllRead={markAllRead} onOpenNotice={(item, origin) => showModal({ type: 'notice', item, origin })} />;
   else if (activePage === 'updateLog') currentPage = <UpdateLogPage />;
-  else currentPage = <OverviewPage navigate={navigate} onOpenEvent={openEvent} onOpenNotice={openNotice} registeredEvents={registeredEvents} readAnnouncements={readAnnouncements} eventList={eventList} unreadClassUpdates={unreadClassUpdates} displayName={displayName} />;
+  else currentPage = <OverviewPage navigate={navigate} onOpenEvent={openEvent} onOpenNotice={openNotice} registeredEvents={registeredEvents} readAnnouncements={readAnnouncements} eventList={eventList} unreadClassUpdates={unreadClassUpdates} displayName={displayName} profileRole={user?.user_metadata?.campustwin_profile_role} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
 
   const hasLiveCardOrigin = Boolean(modal?.origin?.element?.isConnected);
   const isOriginModalClosing = Boolean(isModalClosing && modal?.origin && typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function');
@@ -1995,6 +2019,7 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
           onNotifications={() => setIsNotificationsOpen((current) => !current)}
           isNotificationsOpen={isNotificationsOpen}
           onMobileMenu={() => setIsMobileNavOpen(true)}
+          onOpenLeaderProfile={() => navigate('leaderProfile')}
           searchValue={searchValue}
           setSearchValue={setSearchValue}
           searchOpen={searchOpen}

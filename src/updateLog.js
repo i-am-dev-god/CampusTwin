@@ -1,5 +1,18 @@
 export const updateLogEntries = [
   {
+    version: 11,
+    id: 'club-leader-profile-discoverability-and-motion',
+    title: 'Club leader profile across the portal',
+    summary: 'Added clear paths to the leader profile across key campus screens, plus visible, reduced-motion-aware entrance and interaction motion.',
+    reference: 'This update',
+    href: null,
+    changes: [
+      'Added dashboard and Clubs-page prompts that lead directly to leader verification setup.',
+      'Highlighted the sidebar profile link and made the account avatar open the leader profile from any page.',
+      'Added staggered profile entry, animated signup-role selection, and a visible prompt shimmer/ring with reduced-motion support.',
+    ],
+  },
+  {
     version: 10,
     id: 'club-leader-profile-and-safe-verification',
     title: 'Club Leader profile and safe verification requests',
