@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, Code2, LockKeyhole, Mail, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Code2, GraduationCap, LockKeyhole, Mail, ShieldCheck, UserRound } from 'lucide-react';
 import { getAuthRedirectUrl } from './supabase.js';
 
 const viewContent = {
   'sign-in': {
     eyebrow: 'WELCOME BACK',
     title: 'Sign in to CampusTwin',
-    description: 'Use your email and password to continue to the student portal.',
+    description: 'Use your email and password to continue with your saved CampusTwin profile.',
     button: 'Sign in',
   },
   'sign-up': {
     eyebrow: 'CREATE YOUR ACCOUNT',
     title: 'Join CampusTwin',
-    description: 'Create an account with your email. We’ll ask you to confirm it before signing in.',
+    description: 'Choose a student or club-leader profile. A club-leader selection is self-reported and does not grant permissions.',
     button: 'Create account',
   },
   reset: {
@@ -44,6 +44,7 @@ export default function AuthScreen({ client, isPasswordRecovery = false, onPassw
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [accountRole, setAccountRole] = useState('student');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
@@ -97,13 +98,16 @@ export default function AuthScreen({ client, isPasswordRecovery = false, onPassw
           email: normalizedEmail,
           password,
           options: {
-            data: { name: fullName.trim(), app: 'campustwin' },
+            data: { name: fullName.trim(), app: 'campustwin', campustwin_profile_role: accountRole },
             emailRedirectTo: getAuthRedirectUrl(),
           },
         });
         if (error) throw error;
         if (!data.session) {
-          setFeedback({ type: 'success', text: 'Check your inbox for a confirmation link. Confirm your email, then return here to sign in.' });
+          const roleNote = accountRole === 'club-leader'
+            ? ' The club-leader label is self-reported; request verification from your Club leader profile after signing in.'
+            : '';
+          setFeedback({ type: 'success', text: `Check your inbox for a confirmation link. Confirm your email, then return here to sign in.${roleNote}` });
         }
         return;
       }
@@ -159,6 +163,22 @@ export default function AuthScreen({ client, isPasswordRecovery = false, onPassw
                 <span>YOUR NAME</span>
                 <span className="auth-input-wrap"><UserRound size={16} /><input autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="e.g. Aanya Rao" maxLength={120} required /></span>
               </label>
+            )}
+            {isSignUp && (
+              <fieldset className="auth-role-field" aria-describedby="auth-role-note">
+                <legend>CHOOSE YOUR PROFILE</legend>
+                <label className={`auth-role-option${accountRole === 'student' ? ' auth-role-option-selected' : ''}`}>
+                  <input type="radio" name="campustwin-profile-role" value="student" checked={accountRole === 'student'} onChange={() => setAccountRole('student')} />
+                  <span className="auth-role-option-icon"><GraduationCap size={16} /></span>
+                  <span className="auth-role-option-copy"><strong>Student</strong><small>Explore campus life and personal updates</small></span>
+                </label>
+                <label className={`auth-role-option${accountRole === 'club-leader' ? ' auth-role-option-selected' : ''}`}>
+                  <input type="radio" name="campustwin-profile-role" value="club-leader" checked={accountRole === 'club-leader'} onChange={() => setAccountRole('club-leader')} />
+                  <span className="auth-role-option-icon"><ShieldCheck size={16} /></span>
+                  <span className="auth-role-option-copy"><strong>Club leader</strong><small>Request a verified link to your student group</small></span>
+                </label>
+                <p className="auth-role-note" id="auth-role-note"><ShieldCheck size={13} /> Selecting Club leader records your preference only. Verification is separate and no leader permissions are granted at sign-up.</p>
+              </fieldset>
             )}
             {mode !== 'recovery' && (
               <label className="auth-field">

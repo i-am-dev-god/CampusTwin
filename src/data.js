@@ -321,6 +321,7 @@ export const pageLabels = {
   overview: 'Dashboard',
   events: 'Events & activities',
   clubs: 'Clubs & student groups',
+  leaderProfile: 'Club leader profile',
   class: 'My class',
   directory: 'Campus directory',
   announcements: 'Announcements',
