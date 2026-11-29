@@ -50,6 +50,7 @@ import {
 import { announcements, classDeadlines, clubs, directory, events, initialClassUpdates, pageLabels } from './data.js';
 import { updateLogEntries } from './updateLog.js';
 import AuthScreen from './auth/AuthScreen.jsx';
+import ClubLeaderProfilePage from './ClubLeaderProfilePage.jsx';
 import { getSupabaseClient, isSupabaseConfigured } from './auth/supabase.js';
 import { useAuthSession } from './auth/useAuthSession.js';
 
@@ -135,6 +136,7 @@ const navSections = [
     items: [
       { id: 'events', label: 'Events', icon: CalendarDays },
       { id: 'clubs', label: 'Clubs & student groups', icon: UsersRound },
+      { id: 'leaderProfile', label: 'Club leader profile', icon: ShieldCheck },
     ],
   },
   {
@@ -369,7 +371,7 @@ function SidebarPlan({ event, joinedClubs, registeredCount, navigate, onOpenEven
   );
 }
 
-function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, isOpen, onClose, onFeedback, eventList, registeredEvents, clubsJoined, roleMode, onRoleChange, onOpenEvent, onOpenClub, profileName, profileEmail, profileInitials, onSignOut, developerMode, onRestartPreview }) {
+function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, isOpen, onClose, onFeedback, eventList, registeredEvents, clubsJoined, roleMode, onRoleChange, onOpenEvent, onOpenClub, profileName, profileEmail, profileRoleLabel, profileInitials, onSignOut, developerMode, onRestartPreview }) {
   const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
   const roleSwitcherRef = useRef(null);
   const CurrentRoleIcon = roleMode === 'class-representative' ? ShieldCheck : GraduationCap;
@@ -473,7 +475,7 @@ function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, is
           </button>}
           <div className="sidebar-user">
             <div className="avatar avatar-sidebar">{profileInitials}</div>
-            <div className="sidebar-user-copy"><strong>{profileName}</strong><small>{profileEmail}</small></div>
+            <div className="sidebar-user-copy"><strong>{profileName}</strong><small>{profileEmail}</small>{profileRoleLabel && <small className="sidebar-user-role">{profileRoleLabel}</small>}</div>
             {onSignOut && <button className="sidebar-signout" type="button" onClick={() => { onClose(); onSignOut(); }} aria-label={developerMode ? 'Exit developer mode' : 'Sign out'} title={developerMode ? 'Exit developer mode' : 'Sign out'}><LogOut size={15} /></button>}
           </div>
         </div>
@@ -527,7 +529,7 @@ function UpdateLogPage() {
   );
 }
 
-function Topbar({ activePage, roleMode, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
+function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -548,7 +550,7 @@ function Topbar({ activePage, roleMode, unreadCount, onNotifications, isNotifica
       <div className="topbar-leading">
         <button className="icon-button mobile-menu-button" onClick={onMobileMenu} aria-label="Open navigation"><Menu size={20} /></button>
         <BrandMark small />
-        <div className="topbar-page-label"><span className={developerMode ? 'topbar-developer-label' : undefined}>{developerMode ? `DEVELOPER MODE · ${roleMode === 'class-representative' ? 'CLASS REP' : 'LOCAL ONLY'}` : roleMode === 'class-representative' ? 'CLASS REP · DEMO' : `STUDENT PORTAL${authConfigured ? '' : ' · DEMO MODE'}`}</span><strong>{pageLabels[activePage] || 'Dashboard'}</strong></div>
+        <div className="topbar-page-label"><span className={developerMode ? 'topbar-developer-label' : undefined}>{developerMode ? `DEVELOPER MODE · ${roleMode === 'class-representative' ? 'CLASS REP' : 'LOCAL ONLY'}` : profileRole === 'club-leader' ? 'CLUB LEADER PROFILE' : roleMode === 'class-representative' ? 'CLASS REP · DEMO' : `STUDENT PORTAL${authConfigured ? '' : ' · DEMO MODE'}`}</span><strong>{pageLabels[activePage] || 'Dashboard'}</strong></div>
       </div>
 
       <div className="topbar-search-wrap" ref={searchRef}>
@@ -1465,6 +1467,7 @@ function OriginCardExpansion({ modal, onClose, isClosing, closeAnimationDuration
     placeholder.style.boxSizing = 'border-box';
     placeholder.style.width = `${origin.width}px`;
     placeholder.style.height = `${origin.height}px`;
+    placeholder.style.borderRadius = sourceLayout.borderRadius;
     placeholder.style.margin = sourceLayout.margin;
     placeholder.style.flex = sourceLayout.flex;
     placeholder.style.gridColumn = sourceLayout.gridColumn;
@@ -1673,8 +1676,9 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
       : null;
     const measuredOrigin = originPlaceholder ? getCardRect(originPlaceholder) : originElement?.isConnected ? getCardRect(originElement) : null;
     const restoreOrigin = modal.restoreOrigin || modal.origin;
+    // The live placeholder can move after opening; use it as the fallback target instead of a stale rect snapshot.
     const currentOrigin = isExpandedSource
-      ? { ...(restoreOrigin || measuredOrigin || modal.origin), borderRadius: restoreOrigin?.borderRadius || modal.origin?.borderRadius || '14px' }
+      ? { ...(measuredOrigin || restoreOrigin || modal.origin), borderRadius: measuredOrigin?.borderRadius || restoreOrigin?.borderRadius || modal.origin?.borderRadius || '14px' }
       : measuredOrigin || modal.origin;
     const originMatchesOpening = isExpandedSource && modal.origin && currentOrigin
       && ['left', 'top', 'width', 'height'].every((key) => Math.abs(currentOrigin[key] - modal.origin[key]) < 0.5)
@@ -1968,6 +1972,7 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   let currentPage;
   if (activePage === 'events') currentPage = <EventsPage onOpenEvent={openEvent} registeredEvents={registeredEvents} eventList={eventList} />;
   else if (activePage === 'clubs') currentPage = <ClubsPage clubsJoined={clubsJoined} onToggleClub={(club) => { const wasJoined = clubsJoined.has(club.id); toggleClub(club); if (!wasJoined) showToast(`Your membership status for ${club.name} was updated.`); }} onOpenClub={openClub} onOpenEvent={openEvent} eventList={eventList} onPostEvent={canPostClubEvents ? openPostEvent : undefined} />;
+  else if (activePage === 'leaderProfile') currentPage = <ClubLeaderProfilePage user={user} developerMode={developerMode} />;
   else if (activePage === 'class') currentPage = <ClassPage roleMode={roleMode} classUpdates={classUpdates} unreadClassUpdateIds={unreadClassUpdateIds} completedTasks={completedClassTasks} onToggleTask={toggleClassTask} onPostUpdate={openPostClassUpdate} onRemoveUpdate={removeClassUpdate} onMarkUpdatesRead={markAllClassUpdatesRead} clockNow={clockNow} />;
   else if (activePage === 'directory') currentPage = <DirectoryPage />;
   else if (activePage === 'announcements') currentPage = <AnnouncementsPage readAnnouncements={readAnnouncements} onReadNotice={setNoticeRead} onAllRead={markAllRead} onOpenNotice={(item, origin) => showModal({ type: 'notice', item, origin })} />;
@@ -1980,11 +1985,12 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
 
   return (
     <div className={`app-shell${isModalClosing ? ' app-shell-modal-closing' : ''}${isOriginModalClosing ? ' app-shell-modal-origin-closing' : ''}${usesSharedCardExpansion ? ' app-shell-modal-origin-active' : ''}`}>
-      <Sidebar activePage={activePage} navigate={navigate} unreadCount={unreadCount} unreadClassUpdateCount={unreadClassUpdates.length} isOpen={isMobileNavOpen} onClose={() => setIsMobileNavOpen(false)} onFeedback={openFeedback} eventList={eventList} registeredEvents={registeredEvents} clubsJoined={clubsJoined} roleMode={roleMode} onRoleChange={setRoleMode} onOpenEvent={openEvent} onOpenClub={openClub} profileName={displayName} profileEmail={developerMode ? 'Developer mode · local only' : user?.email || 'Local demo · not signed in'} profileInitials={userInitials} onSignOut={developerMode ? onExitDeveloperMode : authConfigured ? signOut : undefined} developerMode={developerMode} onRestartPreview={restartPreview} />
+      <Sidebar activePage={activePage} navigate={navigate} unreadCount={unreadCount} unreadClassUpdateCount={unreadClassUpdates.length} isOpen={isMobileNavOpen} onClose={() => setIsMobileNavOpen(false)} onFeedback={openFeedback} eventList={eventList} registeredEvents={registeredEvents} clubsJoined={clubsJoined} roleMode={roleMode} onRoleChange={setRoleMode} onOpenEvent={openEvent} onOpenClub={openClub} profileName={displayName} profileEmail={developerMode ? 'Developer mode · local only' : user?.email || 'Local demo · not signed in'} profileRoleLabel={developerMode ? '' : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader profile' : 'Student account'} profileInitials={userInitials} onSignOut={developerMode ? onExitDeveloperMode : authConfigured ? signOut : undefined} developerMode={developerMode} onRestartPreview={restartPreview} />
       <div className="workspace">
         <Topbar
           activePage={activePage}
           roleMode={roleMode}
+          profileRole={user?.user_metadata?.campustwin_profile_role}
           unreadCount={notificationCount}
           onNotifications={() => setIsNotificationsOpen((current) => !current)}
           isNotificationsOpen={isNotificationsOpen}

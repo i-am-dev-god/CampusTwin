@@ -1,5 +1,20 @@
 export const updateLogEntries = [
   {
+    version: 10,
+    id: 'club-leader-profile-and-safe-verification',
+    title: 'Club Leader profile and safe verification requests',
+    summary: 'Added a self-reported account-role choice, a verification-request profile, and a live-geometry handoff for closing expanded cards.',
+    reference: 'This update',
+    href: null,
+    changes: [
+      'Added Student / Club leader selection at sign-up and reflect the saved preference in the Club Leader profile without treating it as proof.',
+      'Added an applicant profile, club/core-team request form, request history, and a pending/verified status display.',
+      'Added an optional, CampusTwin-prefixed Supabase migration with row-level security; users can submit pending requests and read their own rows, but cannot approve or edit them.',
+      'Kept event publishing and membership controls locked; no administrator profile or dashboard was added.',
+      'Fixed close-animation fallback geometry to use the current placeholder position when the original card has shifted.',
+    ],
+  },
+  {
     version: 9,
     id: 'account-free-developer-mode',
     title: 'Account-free Developer Mode',
