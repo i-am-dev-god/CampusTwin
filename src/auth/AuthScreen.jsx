@@ -105,7 +105,7 @@ export default function AuthScreen({ client, isPasswordRecovery = false, onPassw
         if (error) throw error;
         if (!data.session) {
           const roleNote = accountRole === 'club-leader'
-            ? ' The club-leader label is self-reported; request verification from your Club leader profile after signing in.'
+            ? ' The club-leader label is self-reported; submit an application from the Club leader application/status page after signing in. A club’s first allocation requires in-person administrator verification; later ownership transfers can be accepted on the web.'
             : '';
           setFeedback({ type: 'success', text: `Check your inbox for a confirmation link. Confirm your email, then return here to sign in.${roleNote}` });
         }
@@ -223,7 +223,7 @@ export default function AuthScreen({ client, isPasswordRecovery = false, onPassw
                 <span className="auth-dev-icon"><Code2 size={16} /></span>
                 <span><strong id="auth-dev-title">Developer preview</strong><small>LOCAL ONLY · NO ACCOUNT REQUIRED</small></span>
               </div>
-              <p>Explore every current prototype control as CampusTwin Developer. Open the Club leader profile from the sidebar or search “leader.” Requests stay in this browser; the preview role does not verify leadership or grant permissions. No Supabase account or session is created. “Start from start” returns to Dashboard and keeps saved preview data.</p>
+              <p>Explore the student portal, Club leader application, and Administrator profile preview from the sidebar, top bar, profile avatar, or search. Admin-preview edits are session-only and use sample records; real handoffs and permissions stay locked. Developer Mode creates no Supabase account or session, and preview actions never reach the database. Other saved portal previews remain browser-local; “Start from start” returns to Dashboard.</p>
               <div className="auth-dev-actions">
                 <button type="button" onClick={onStartDeveloperMode}>Start Developer Mode <ArrowRight size={15} /></button>
               </div>

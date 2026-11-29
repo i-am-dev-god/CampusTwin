@@ -14,6 +14,7 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  CircleAlert,
   ChevronRight,
   Code2,
   Command,
@@ -29,6 +30,7 @@ import {
   LifeBuoy,
   Lightbulb,
   Laptop,
+  LockKeyhole,
   LogOut,
   Mail,
   RotateCcw,
@@ -47,11 +49,17 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import { announcements, classDeadlines, clubs, directory, events, initialClassUpdates, pageLabels } from './data.js';
+import { announcements as defaultAnnouncements, classDeadlines as defaultClassDeadlines, clubs as defaultClubs, directory as defaultDirectory, events as defaultEvents, initialClassUpdates as defaultClassUpdates, pageLabels } from './data.js';
 import { updateLogEntries } from './updateLog.js';
 import AuthScreen from './auth/AuthScreen.jsx';
-import ClubLeaderProfilePage from './ClubLeaderProfilePage.jsx';
+import AdminAccessRequestPage from './AdminAccessRequestPage.jsx';
+import AdminConsolePage from './AdminConsolePage.jsx';
+import ClubLeaderApplicationPage from './ClubLeaderApplicationPage.jsx';
+import ClubLeaderPortalPage from './ClubLeaderPortalPage.jsx';
 import { getSupabaseClient, isSupabaseConfigured } from './auth/supabase.js';
+import { mergeAdminContent, normalizeAdminPayload } from './adminContent.js';
+import { ADMIN_CONTENT_TABLE, ADMIN_REQUESTS_TABLE, getAdminStorageError, loadAdminSnapshot, loadPublicContent } from './admin/adminApi.js';
+import { addPreviewAuditEntry, createAdminPreviewState, upsertPreviewContent } from './admin/adminPreview.js';
 import { useAuthSession } from './auth/useAuthSession.js';
 
 const iconMap = {
@@ -83,6 +91,9 @@ const iconMap = {
 
 const MIN_CLASS_PIN_DURATION_MS = 24 * 60 * 60 * 1000;
 const MAX_CLASS_PIN_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+const CLUB_LEADER_ASSIGNMENTS_TABLE = 'campustwin_club_leader_assignments';
+const CLUB_LEADER_TRANSFERS_TABLE = 'campustwin_club_leader_transfers';
+const CLUB_EVENTS_TABLE = 'campustwin_club_events';
 const developerModeStorageKey = 'campustwin-developer-mode-v1';
 const developerPreviewUser = {
   id: 'campustwin-developer-preview',
@@ -136,7 +147,7 @@ const navSections = [
     items: [
       { id: 'events', label: 'Events', icon: CalendarDays },
       { id: 'clubs', label: 'Clubs & student groups', icon: UsersRound },
-      { id: 'leaderProfile', label: 'Club leader profile', icon: ShieldCheck },
+      { id: 'leaderApplication', label: 'Club leader application', icon: ShieldCheck },
     ],
   },
   {
@@ -205,7 +216,7 @@ function getClassPinExpiry(item) {
 }
 
 function normalizeClassUpdates(updates) {
-  if (!Array.isArray(updates)) return initialClassUpdates;
+  if (!Array.isArray(updates)) return [];
   const now = Date.now();
   let hasActivePin = false;
   return updates
@@ -216,6 +227,10 @@ function normalizeClassUpdates(updates) {
       if (keepPin) hasActivePin = true;
       return { ...item, pinnedUntil: keepPin ? new Date(expiry).toISOString() : null };
     });
+}
+
+function normalizeLocalClassUpdates(updates) {
+  return normalizeClassUpdates(updates).filter((item) => item.isLocal === true);
 }
 
 function useStoredValue(key, fallback, validValues) {
@@ -297,6 +312,30 @@ function getEventStartTimestamp(event) {
   return date.getTime();
 }
 
+function mapSharedClubEvent(row, clubList = defaultClubs) {
+  const start = new Date(row.starts_at);
+  const end = new Date(row.ends_at);
+  const club = clubList.find((item) => item.id === row.club_id);
+  return {
+    id: row.id,
+    clubId: row.club_id,
+    title: row.title,
+    category: 'Club event',
+    summary: `A new event posted by ${row.club_name}.`,
+    host: row.club_name,
+    time: start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+    venue: row.venue,
+    dayOffset: getDayOffsetForDate(start),
+    duration: formatDuration(start, end),
+    color: club?.color || 'lime',
+    icon: club?.icon || 'CalendarDays',
+    seats: 'Open to all',
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    postedAt: row.created_at,
+  };
+}
+
 function getCardRect(element) {
   if (!element?.getBoundingClientRect) return undefined;
   const { left, top, width, height } = element.getBoundingClientRect();
@@ -371,11 +410,24 @@ function SidebarPlan({ event, joinedClubs, registeredCount, navigate, onOpenEven
   );
 }
 
-function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, isOpen, onClose, onFeedback, eventList, registeredEvents, clubsJoined, roleMode, onRoleChange, onOpenEvent, onOpenClub, profileName, profileEmail, profileRoleLabel, profileInitials, onSignOut, developerMode, onRestartPreview }) {
+function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, isOpen, onClose, onFeedback, eventList, clubList = defaultClubs, registeredEvents, clubsJoined, roleMode, onRoleChange, onOpenEvent, onOpenClub, profileName, profileEmail, profileRoleLabel, profileInitials, onSignOut, developerMode, onRestartPreview, hasVerifiedLeaderAccess, isAdmin = false, showAdminRequest = false, showAdminPreview = false, pendingAdminRequestCount = 0 }) {
   const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
   const roleSwitcherRef = useRef(null);
-  const CurrentRoleIcon = roleMode === 'class-representative' ? ShieldCheck : roleMode === 'club-leader' ? UsersRound : GraduationCap;
-  const currentRoleLabel = roleMode === 'class-representative' ? 'Class representative' : roleMode === 'club-leader' ? 'Club leader preview' : 'Student';
+  const CurrentRoleIcon = roleMode === 'class-representative' ? ShieldCheck : GraduationCap;
+  const currentRoleLabel = roleMode === 'class-representative' ? 'Class representative' : 'Student';
+  const sidebarNavSections = [
+    ...navSections.map((section) => section.label === 'CAMPUS LIFE' && hasVerifiedLeaderAccess
+      ? { ...section, items: [...section.items, { id: 'leaderProfile', label: 'Club leader profile', icon: ShieldCheck }] }
+      : section),
+    ...(isAdmin || showAdminRequest || showAdminPreview ? [{
+      label: showAdminPreview ? 'DEVELOPER PREVIEWS' : 'ACCESS & SECURITY',
+      items: [{
+        id: isAdmin || showAdminPreview ? 'adminConsole' : 'adminRequest',
+        label: isAdmin ? 'Administrator console' : showAdminPreview ? 'Admin profile preview' : 'Request admin access',
+        icon: ShieldCheck,
+      }],
+    }] : []),
+  ];
   const now = Date.now();
 
   useEffect(() => {
@@ -396,7 +448,7 @@ function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, is
     const endTime = Date.parse(event.endsAt || '');
     return Number.isFinite(endTime) ? endTime > now : getEventStartTimestamp(event) >= now;
   });
-  const joinedClubList = clubs.filter((club) => clubsJoined.has(club.id));
+  const joinedClubList = clubList.filter((club) => clubsJoined.has(club.id));
 
   return (
     <>
@@ -429,32 +481,29 @@ function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, is
                 <span className="role-menu-option-copy"><strong>Class representative</strong><small>Post and manage class updates</small></span>
                 {roleMode === 'class-representative' && <Check size={15} className="role-menu-option-check" />}
               </button>
-              {developerMode && <button className={`role-menu-option${roleMode === 'club-leader' ? ' role-menu-option-active' : ''}`} role="menuitemradio" aria-checked={roleMode === 'club-leader'} onClick={() => { onRoleChange('club-leader'); setIsRoleMenuOpen(false); onClose(); navigate('leaderProfile'); }}>
-                <span className="role-menu-option-icon"><UsersRound size={16} /></span>
-                <span className="role-menu-option-copy"><strong>Club leader preview</strong><small>Open the local profile and verification-request flow</small></span>
-                {roleMode === 'club-leader' && <Check size={15} className="role-menu-option-check" />}
-              </button>}
               <p className="role-menu-note">Preview role only · this does not verify leadership or grant permissions.</p>
             </div>
           )}
         </div>
 
         <nav className="side-nav" aria-label="Main navigation">
-          {navSections.map((section) => (
+          {sidebarNavSections.map((section) => (
             <div className="nav-section" key={section.label}>
               <p className="nav-section-label">{section.label}</p>
               {section.items.map(({ id, label, icon: NavIcon }) => (
                 <button
                   key={id}
-                  className={`nav-link${activePage === id ? ' nav-link-active' : ''}${id === 'leaderProfile' ? ' nav-link-leader' : ''}`}
+                  className={`nav-link${activePage === id ? ' nav-link-active' : ''}${id === 'leaderProfile' || id === 'leaderApplication' ? ' nav-link-leader' : ''}`}
                   onClick={() => navigate(id)}
                   aria-current={activePage === id ? 'page' : undefined}
                 >
                   <NavIcon size={18} strokeWidth={1.8} />
                   <span>{label}</span>
-                  {id === 'leaderProfile' && <span className="nav-leader-badge">PROFILE</span>}
+                  {id === 'leaderProfile' && <span className="nav-leader-badge">VERIFIED</span>}
+                  {id === 'leaderApplication' && <span className="nav-leader-badge">{hasVerifiedLeaderAccess ? 'STATUS' : 'APPLY'}</span>}
                   {id === 'announcements' && unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}
                   {id === 'class' && unreadClassUpdateCount > 0 && <span className="nav-count nav-count-class" aria-label={`${unreadClassUpdateCount} new class updates`}>{unreadClassUpdateCount}</span>}
+                  {id === 'adminConsole' && pendingAdminRequestCount > 0 && <span className="nav-count nav-count-class">{pendingAdminRequestCount}</span>}
                   {activePage === id && <span className="nav-active-mark" />}
                 </button>
               ))}
@@ -536,7 +585,7 @@ function UpdateLogPage() {
   );
 }
 
-function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, onOpenLeaderProfile, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
+function Topbar({ activePage, roleMode, profileRole, hasVerifiedLeaderAccess, isAdmin = false, showAdminRequest = false, showAdminPreview = false, onOpenAdminArea, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, onOpenLeaderArea, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -557,7 +606,7 @@ function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotification
       <div className="topbar-leading">
         <button className="icon-button mobile-menu-button" onClick={onMobileMenu} aria-label="Open navigation"><Menu size={20} /></button>
         <BrandMark small />
-        <div className="topbar-page-label"><span className={developerMode ? 'topbar-developer-label' : undefined}>{developerMode ? `DEVELOPER MODE · ${roleMode === 'class-representative' ? 'CLASS REP' : roleMode === 'club-leader' ? 'CLUB LEADER PREVIEW' : 'LOCAL ONLY'}` : profileRole === 'club-leader' ? 'CLUB LEADER · SELECTED' : roleMode === 'class-representative' ? 'CLASS REP · DEMO' : `STUDENT PORTAL${authConfigured ? '' : ' · DEMO MODE'}`}</span><strong>{pageLabels[activePage] || 'Dashboard'}</strong></div>
+        <div className="topbar-page-label"><span className={developerMode ? 'topbar-developer-label' : undefined}>{developerMode ? `DEVELOPER MODE · ${roleMode === 'class-representative' ? 'CLASS REP' : 'LOCAL ONLY'}` : isAdmin ? 'ADMINISTRATOR · SHARED CONTROL' : hasVerifiedLeaderAccess ? 'VERIFIED CLUB LEADER' : profileRole === 'club-leader' ? 'CLUB LEADER · SELF-REPORTED' : roleMode === 'class-representative' ? 'CLASS REP · DEMO' : `STUDENT PORTAL${authConfigured ? '' : ' · DEMO MODE'}`}</span><strong>{developerMode && activePage === 'adminConsole' ? 'Administrator preview' : pageLabels[activePage] || 'Dashboard'}</strong></div>
       </div>
 
       <div className="topbar-search-wrap" ref={searchRef}>
@@ -591,25 +640,26 @@ function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotification
                 <ArrowUpRight size={14} />
               </button>
             )) : <div className="search-empty">No results found. Try a club, event, service, notice, or leader verification.</div>}
-            <div className="search-footer">Search campus content and club-leader profile access.</div>
+            <div className="search-footer">Search campus content, leader applications, and verified profiles.</div>
           </div>
         )}
       </div>
 
       <div className="topbar-actions">
+        {(isAdmin || showAdminRequest || showAdminPreview) && <button className="topbar-admin-link" type="button" onClick={onOpenAdminArea}><ShieldCheck size={15} />{isAdmin ? 'Admin console' : showAdminPreview ? 'Admin preview' : 'Admin access'}</button>}
         <div className="notification-wrap">
           <button className={`icon-button notification-button${isNotificationsOpen ? ' icon-button-selected' : ''}`} onClick={onNotifications} aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`}>
             <Bell size={18} />
             {unreadCount > 0 && <span className="notification-dot" />}
           </button>
         </div>
-        <button className="avatar avatar-topbar" type="button" onClick={onOpenLeaderProfile} title="Open your club leader profile and verification status" aria-label="Open club leader profile">{userInitials}</button>
+        <button className="avatar avatar-topbar" type="button" onClick={developerMode ? onOpenAdminArea : onOpenLeaderArea} title={developerMode ? 'Open the local administrator profile preview' : hasVerifiedLeaderAccess ? 'Open your verified club leader profile' : 'Request club leader access'} aria-label={developerMode ? 'Open administrator profile preview' : hasVerifiedLeaderAccess ? 'Open club leader profile' : 'Open club leader application'}>{userInitials}</button>
       </div>
     </header>
   );
 }
 
-function NotificationPanel({ unreadCount, unreadClassUpdates, readAnnouncements, onOpenNotice, onOpenClass, onAllRead }) {
+function NotificationPanel({ announcementList = defaultAnnouncements, unreadCount, unreadClassUpdates, readAnnouncements, onOpenNotice, onOpenClass, onAllRead }) {
   const totalUnread = unreadCount + unreadClassUpdates.length;
   return (
     <div className="notification-popover notification-popover-content">
@@ -627,7 +677,7 @@ function NotificationPanel({ unreadCount, unreadClassUpdates, readAnnouncements,
           </button>
         ))}
         <p className="notification-group-label">CAMPUS NOTICES</p>
-        {announcements.slice(0, 3).map((item) => (
+        {announcementList.slice(0, 3).map((item) => (
           <button key={item.id} className={`notification-row${!readAnnouncements.has(item.id) ? ' notification-unread' : ''}`} onClick={() => onOpenNotice(item)}>
             <span className={`notice-icon tone-${item.color}`}><Icon name={item.icon} size={15} /></span>
             <span className="notification-row-copy"><strong>{item.title}</strong><small>{item.time}</small></span>
@@ -640,9 +690,32 @@ function NotificationPanel({ unreadCount, unreadClassUpdates, readAnnouncements,
   );
 }
 
-function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, readAnnouncements, eventList, unreadClassUpdates, displayName, profileRole, onOpenLeaderProfile, isLocalPreview }) {
+function LeaderProfileLockedPage({ isLoading, error, onOpenApplication }) {
+  return (
+    <div className="page-stack leader-profile-lock-page">
+      <div className="page-intro">
+        <div>
+          <div className="eyebrow"><span className="eyebrow-live-dot" />CAMPUS LIFE / VERIFIED ACCESS</div>
+          <h1>Club leader profile</h1>
+          <p>The private profile is only available to the account currently assigned to an administrator-verified club.</p>
+        </div>
+      </div>
+      <section className="leader-profile-lock-card" role={isLoading ? 'status' : 'region'} aria-label="Club leader profile access">
+        <span className="leader-profile-lock-icon"><LockKeyhole size={20} /></span>
+        <div>
+          <small>{isLoading ? 'CHECKING ACCESS' : 'PROFILE LOCKED'}</small>
+          <h2>{isLoading ? 'Checking verified assignment…' : 'Request access first'}</h2>
+          <p>{error || 'Submit a Club leader application. First-time allocation requires in-person administrator verification; selecting a signup role or saving a local preview request does not unlock this profile.'}</p>
+          <button className="button button-lime" type="button" onClick={onOpenApplication}>Open application and status <ArrowRight size={15} /></button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, readAnnouncements, eventList, announcementList = defaultAnnouncements, unreadClassUpdates, displayName, hasVerifiedLeaderAccess, onOpenLeaderArea, isLocalPreview }) {
   const date = getDateParts(0);
-  const unreadCount = announcements.filter((item) => !readAnnouncements.has(item.id)).length;
+  const unreadCount = announcementList.filter((item) => !readAnnouncements.has(item.id)).length;
   const shortcuts = [
     { title: 'Events', fullTitle: 'Events & RSVP', detail: 'Find events', icon: 'CalendarDays', tone: 'quick-cyan', page: 'events' },
     { title: 'Clubs', fullTitle: 'Clubs & communities', detail: 'Explore clubs', icon: 'UsersRound', tone: 'quick-violet', page: 'clubs' },
@@ -688,7 +761,7 @@ function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, r
         </div>
       </section>
 
-      <ClubLeaderPrompt profileRole={profileRole} onOpen={onOpenLeaderProfile} isLocalPreview={isLocalPreview} variant="dashboard" />
+      <ClubLeaderPrompt hasVerifiedLeaderAccess={hasVerifiedLeaderAccess} onOpen={onOpenLeaderArea} isLocalPreview={isLocalPreview} variant="dashboard" />
 
       <div className="content-grid overview-content-grid">
         <section className="surface-card upcoming-panel">
@@ -708,7 +781,7 @@ function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, r
             <button className="icon-button subtle-icon-button" onClick={() => navigate('announcements')} aria-label="View all announcements"><ArrowUpRight size={16} /></button>
           </div>
           <div className="bulletin-list">
-            {announcements.slice(0, 3).map((item) => <BulletinItem key={item.id} item={item} onClick={(origin) => onOpenNotice(item, origin)} />)}
+            {announcementList.slice(0, 3).map((item) => <BulletinItem key={item.id} item={item} onClick={(origin) => onOpenNotice(item, origin)} />)}
           </div>
           <button className="panel-footer-link" onClick={() => navigate('announcements')}>View all announcements <ArrowRight size={15} /></button>
         </section>
@@ -719,21 +792,22 @@ function OverviewPage({ navigate, onOpenEvent, onOpenNotice, registeredEvents, r
   );
 }
 
-function ClubLeaderPrompt({ profileRole, onOpen, isLocalPreview = false, variant = 'clubs' }) {
-  const hasSelectedLeaderRole = profileRole === 'club-leader';
+function ClubLeaderPrompt({ hasVerifiedLeaderAccess = false, onOpen, isLocalPreview = false, variant = 'clubs' }) {
   return (
-    <section className={`club-leader-prompt club-leader-prompt-${variant}`} aria-label="Club leader profile access">
+    <section className={`club-leader-prompt club-leader-prompt-${variant}`} aria-label={hasVerifiedLeaderAccess ? 'Verified Club leader profile access' : 'Club leader application access'}>
       <span className="club-leader-prompt-icon"><ShieldCheck size={21} /></span>
       <div className="club-leader-prompt-copy">
-        <small>{hasSelectedLeaderRole ? 'YOUR CLUB LEADER PROFILE' : 'FOR CLUB LEADERS'}</small>
-        <h2>{hasSelectedLeaderRole ? 'Finish setting up your leader profile' : 'Lead a club or student group?'}</h2>
-        <p>{isLocalPreview
-          ? 'Explore the request flow in this local preview. Nothing is sent or verified.'
-          : 'Link your group, request verification, and track the review status. Choosing a role alone never grants access.'}</p>
+        <small>{hasVerifiedLeaderAccess ? 'VERIFIED CLUB LEADER' : 'CLUB LEADER APPLICATION'}</small>
+        <h2>{hasVerifiedLeaderAccess ? 'Your Club leader profile is ready' : 'Lead a club or student group?'}</h2>
+        <p>{hasVerifiedLeaderAccess
+          ? 'Your profile is available for the verified club assignment currently owned by this account.'
+          : isLocalPreview
+            ? 'Try the local application flow. Requests are not sent; the verified profile and leader actions stay locked.'
+            : 'Request access and track the first-time in-person administrator verification. The leader profile stays locked until access is approved.'}</p>
       </div>
       <div className="club-leader-prompt-actions">
-        <span className={`club-leader-prompt-tag${isLocalPreview ? ' club-leader-prompt-tag-local' : ''}`}>{isLocalPreview ? 'LOCAL PREVIEW' : 'VERIFICATION REQUIRED'}</span>
-        <button type="button" onClick={onOpen}>{hasSelectedLeaderRole ? 'Continue setup' : 'Open leader profile'}<ArrowRight size={15} /></button>
+        <span className={`club-leader-prompt-tag${isLocalPreview && !hasVerifiedLeaderAccess ? ' club-leader-prompt-tag-local' : ''}`}>{hasVerifiedLeaderAccess ? 'ACCESS VERIFIED' : isLocalPreview ? 'LOCAL APPLICATION' : 'ADMIN VERIFICATION REQUIRED'}</span>
+        <button type="button" onClick={onOpen}>{hasVerifiedLeaderAccess ? 'Open leader profile' : 'Request leader access'}<ArrowRight size={15} /></button>
       </div>
     </section>
   );
@@ -887,12 +961,12 @@ function EventCard({ event, onOpen, registered }) {
   );
 }
 
-function ClubsPage({ clubsJoined, onToggleClub, onOpenClub, onOpenEvent, eventList, onPostEvent, profileRole, onOpenLeaderProfile, isLocalPreview }) {
+function ClubsPage({ clubsJoined, onToggleClub, onOpenClub, onOpenEvent, eventList, clubList = defaultClubs, onPostEvent, hasVerifiedLeaderAccess, onOpenLeaderArea, isLocalPreview }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('All groups');
-  const categories = ['All groups', 'Technology', 'Arts & culture', 'Ideas & debate', 'Environment', 'Music'];
+  const categories = ['All groups', ...new Set(clubList.map((club) => club.category).filter(Boolean))];
   const upcomingClubEvents = eventList.filter((event) => event.dayOffset >= 0).slice(0, 3);
-  const filteredClubs = clubs.filter((club) => {
+  const filteredClubs = clubList.filter((club) => {
     const matchesCategory = activeCategory === 'All groups' || club.category === activeCategory;
     const query = searchTerm.trim().toLowerCase();
     const matchesQuery = !query || `${club.name} ${club.category} ${club.description}`.toLowerCase().includes(query);
@@ -902,7 +976,7 @@ function ClubsPage({ clubsJoined, onToggleClub, onOpenClub, onOpenEvent, eventLi
   return (
     <div className="page-stack">
       <PageIntro eyebrow="STUDENT PORTAL / STUDENT GROUPS" title="Clubs & student groups" action={onPostEvent ? <button className="button button-outline club-post-event" onClick={onPostEvent}><CalendarDays size={15} /> Post a club event</button> : undefined} />
-      <ClubLeaderPrompt profileRole={profileRole} onOpen={onOpenLeaderProfile} isLocalPreview={isLocalPreview} variant="clubs" />
+      <ClubLeaderPrompt hasVerifiedLeaderAccess={hasVerifiedLeaderAccess} onOpen={onOpenLeaderArea} isLocalPreview={isLocalPreview} variant="clubs" />
       <section className="club-glance" aria-labelledby="club-glance-title">
         <div className="club-glance-heading"><div><p className="section-overline">AT A GLANCE</p><h2 id="club-glance-title">Nearest club events</h2></div></div>
         <div className="club-glance-columns" aria-hidden="true"><span>Date</span><span>Club</span><span>Event</span><span>Location</span></div>
@@ -953,12 +1027,12 @@ function PlusIcon() {
   return <span className="plus-glyph" aria-hidden="true">+</span>;
 }
 
-function DirectoryPage() {
+function DirectoryPage({ directoryList = defaultDirectory }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('Everything');
   const [copiedId, setCopiedId] = useState('');
-  const categories = ['Everything', 'People', 'Academic', 'Spaces', 'Support'];
-  const filteredDirectory = directory.filter((entry) => {
+  const categories = ['Everything', ...new Set(directoryList.map((entry) => entry.category).filter(Boolean))];
+  const filteredDirectory = directoryList.filter((entry) => {
     const matchesCategory = activeCategory === 'Everything' || entry.category === activeCategory;
     const query = searchTerm.trim().toLowerCase();
     const matchesQuery = !query || `${entry.name} ${entry.detail} ${entry.category}`.toLowerCase().includes(query);
@@ -977,7 +1051,7 @@ function DirectoryPage() {
 
   return (
     <div className="page-stack">
-      <PageIntro eyebrow="STUDENT PORTAL / DIRECTORY" title="Campus directory" action={<span className="intro-chip"><ContactRound size={14} /> {directory.length} listings</span>} />
+      <PageIntro eyebrow="STUDENT PORTAL / DIRECTORY" title="Campus directory" action={<span className="intro-chip"><ContactRound size={14} /> {directoryList.length} listings</span>} />
       <section className="directory-welcome">
         <div className="directory-welcome-icon"><ContactRound size={21} /></div>
         <div><span>PEOPLE AND SERVICES</span><h2>Campus contacts and resources</h2></div>
@@ -1002,8 +1076,8 @@ function DirectoryPage() {
   );
 }
 
-function AnnouncementsPage({ readAnnouncements, onReadNotice, onAllRead, onOpenNotice }) {
-  const unreadCount = announcements.filter((item) => !readAnnouncements.has(item.id)).length;
+function AnnouncementsPage({ announcementList = defaultAnnouncements, readAnnouncements, onReadNotice, onAllRead, onOpenNotice }) {
+  const unreadCount = announcementList.filter((item) => !readAnnouncements.has(item.id)).length;
   return (
     <div className="page-stack">
       <PageIntro
@@ -1012,11 +1086,11 @@ function AnnouncementsPage({ readAnnouncements, onReadNotice, onAllRead, onOpenN
         action={unreadCount > 0 ? <button className="button button-outline" onClick={onAllRead}><CheckCheck size={16} /> Mark all as read</button> : <span className="intro-chip"><Check size={14} /> All notices read</span>}
       />
       <div className="section-toolbar bulletin-toolbar">
-        <div><p className="section-overline">RECENT UPDATES</p><h2>All announcements <span className="heading-count">{String(announcements.length).padStart(2, '0')}</span></h2></div>
+        <div><p className="section-overline">RECENT UPDATES</p><h2>All announcements <span className="heading-count">{String(announcementList.length).padStart(2, '0')}</span></h2></div>
         <span className="bulletin-sort"><Activity size={15} /> Most recent</span>
       </div>
       <div className="announcement-feed">
-        {announcements.map((item) => <AnnouncementCard key={item.id} item={item} isRead={readAnnouncements.has(item.id)} onClick={(origin) => { onReadNotice(item.id); onOpenNotice(item, origin); }} />)}
+        {announcementList.map((item) => <AnnouncementCard key={item.id} item={item} isRead={readAnnouncements.has(item.id)} onClick={(origin) => { onReadNotice(item.id); onOpenNotice(item, origin); }} />)}
       </div>
     </div>
   );
@@ -1033,8 +1107,8 @@ function AnnouncementCard({ item, isRead, onClick }) {
   );
 }
 
-function ClassPage({ roleMode, classUpdates, unreadClassUpdateIds, completedTasks, onToggleTask, onPostUpdate, onRemoveUpdate, onMarkUpdatesRead, clockNow }) {
-  const orderedDeadlines = [...classDeadlines].sort((first, second) => first.dayOffset - second.dayOffset);
+function ClassPage({ roleMode, deadlineList = defaultClassDeadlines, classUpdates, unreadClassUpdateIds, completedTasks, onToggleTask, onPostUpdate, onRemoveUpdate, onMarkUpdatesRead, clockNow }) {
+  const orderedDeadlines = [...deadlineList].sort((first, second) => first.dayOffset - second.dayOffset);
   const nextDeadline = orderedDeadlines.find((task) => !completedTasks.has(task.id));
   const nextDeadlineDate = nextDeadline ? getDateParts(nextDeadline.dayOffset) : null;
   const otherDeadlines = orderedDeadlines
@@ -1294,8 +1368,8 @@ function FeedbackModal({ onClose, showToast }) {
   );
 }
 
-function PostClubEventModal({ onClose, onPublish }) {
-  const [clubId, setClubId] = useState(clubs[0]?.id || '');
+function PostClubEventModal({ onClose, onPublish, leaderClubs = [] }) {
+  const [clubId, setClubId] = useState(leaderClubs[0]?.id || '');
   const [title, setTitle] = useState('');
   const [venue, setVenue] = useState('');
   const [startsAt, setStartsAt] = useState(() => {
@@ -1311,7 +1385,7 @@ function PostClubEventModal({ onClose, onPublish }) {
     return toDateTimeInputValue(end);
   });
   const [timeError, setTimeError] = useState('');
-  const club = clubs.find((item) => item.id === clubId);
+  const club = leaderClubs.find((item) => item.id === clubId);
   const minStart = toDateTimeInputValue(new Date());
 
   const handleStartChange = (value) => {
@@ -1335,6 +1409,7 @@ function PostClubEventModal({ onClose, onPublish }) {
 
     onPublish({
       id: `club-event-${Date.now()}`,
+      clubId: club.id,
       title: title.trim(),
       category: 'Club event',
       summary: `A new event posted by ${club.name}.`,
@@ -1358,9 +1433,9 @@ function PostClubEventModal({ onClose, onPublish }) {
       <div className="modal-main feedback-modal-main">
         <div className="modal-eyebrow">CLUB EVENTS</div>
         <h2>Post a club event</h2>
-        <p className="modal-description">Publish the event details. A notice will stay visible until the event ends.</p>
+        <p className="modal-description">Publish an event for a club assigned to this verified account. It will appear in the shared campus events list.</p>
         <form onSubmit={handleSubmit} className="feedback-form post-event-form">
-          <label>CLUB / STUDENT GROUP<select value={clubId} onChange={(event) => setClubId(event.target.value)} required>{clubs.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label>CLUB / STUDENT GROUP<select value={clubId} onChange={(event) => setClubId(event.target.value)} required>{leaderClubs.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label>EVENT TITLE<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Event title" required maxLength={90} /></label>
           <div className="post-event-time-grid">
             <label>STARTS<input type="datetime-local" value={startsAt} min={minStart} onChange={(event) => handleStartChange(event.target.value)} required /></label>
@@ -1369,7 +1444,7 @@ function PostClubEventModal({ onClose, onPublish }) {
           {timeError && <p className="post-event-error" role="alert">{timeError}</p>}
           <label>LOCATION<input value={venue} onChange={(event) => setVenue(event.target.value)} placeholder="Building or campus location" required maxLength={100} /></label>
           <div className="modal-footer">
-            <span className="modal-seat"><ShieldCheck size={14} /> Saved in this browser only</span>
+            <span className="modal-seat"><ShieldCheck size={14} /> Verified leader · shared event</span>
             <button className="button button-lime" type="submit">Publish event <ArrowRight size={15} /></button>
           </div>
         </form>
@@ -1637,12 +1712,28 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   const [clubsJoined, setClubsJoined] = useStoredSet(getScopedStorageKey('campustwin-joined-clubs', user), ['first-principles']);
   const [registeredEvents, setRegisteredEvents] = useStoredSet(getScopedStorageKey('campustwin-registered-events', user), []);
   const [readAnnouncements, setReadAnnouncements] = useStoredSet(getScopedStorageKey('campustwin-read-notices', user), ['open-studio']);
-  const [roleMode, setRoleMode] = useStoredValue(getScopedStorageKey('campustwin-role-mode', user), 'student', ['student', 'class-representative', 'club-leader']);
+  const [roleMode, setRoleMode] = useStoredValue(getScopedStorageKey('campustwin-role-mode', user), 'student', ['student', 'class-representative']);
   const [completedClassTasks, setCompletedClassTasks] = useStoredSet(getScopedStorageKey('campustwin-completed-class-tasks', user), []);
-  const [classUpdates, setClassUpdates] = useStoredList(getScopedStorageKey('campustwin-class-updates', user), initialClassUpdates, normalizeClassUpdates);
-  const [seenClassUpdates, setSeenClassUpdates] = useStoredSet(getScopedStorageKey('campustwin-seen-class-updates', user), initialClassUpdates.map((item) => item.id));
-  const [postedEvents, setPostedEvents] = useStoredList(getScopedStorageKey('campustwin-posted-club-events', user));
-  const [dismissedEventNotices, setDismissedEventNotices] = useStoredSet(getScopedStorageKey('campustwin-dismissed-club-event-notices', user), []);
+  const [localClassUpdates, setLocalClassUpdates] = useStoredList(getScopedStorageKey('campustwin-class-updates', user), [], normalizeLocalClassUpdates);
+  const [seenClassUpdates, setSeenClassUpdates] = useStoredSet(getScopedStorageKey('campustwin-seen-class-updates', user), defaultClassUpdates.map((item) => item.id));
+  const [portalContentState, setPortalContentState] = useState(() => ({
+    records: [],
+    mode: user?.id && !developerMode && authConfigured ? 'loading' : 'demo',
+  }));
+  const [adminPreviewState, setAdminPreviewState] = useState(() => developerMode ? createAdminPreviewState() : null);
+  const portalContentRecords = portalContentState.records;
+  const allowPortalDefaults = portalContentState.mode === 'demo';
+  const [adminConsoleData, setAdminConsoleData] = useState({ userId: null, isAdmin: false, isReady: false, loading: true, error: '', ownRequests: [], contentRecords: [], leaderRequests: [], leaderAssignments: [], leaderTransfers: [], leaderEvents: [], adminRequests: [], auditLog: [], userSummaries: {} });
+  const [leaderAccess, setLeaderAccess] = useState(() => ({
+    userId: user?.id && !developerMode && isSupabaseConfigured ? user.id : null,
+    assignments: [],
+    incomingTransfers: [],
+    outgoingTransfers: [],
+    loading: Boolean(user?.id && !developerMode && isSupabaseConfigured),
+    error: '',
+  }));
+  const [sharedClubEvents, setSharedClubEvents] = useState([]);
+  const [activeEventNotice, setActiveEventNotice] = useState(null);
   const [clockNow, setClockNow] = useState(Date.now());
   const [modalCloseAnimationDuration, setModalCloseAnimationDuration] = useState(240);
   const searchWrapRef = useRef(null);
@@ -1650,21 +1741,208 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   const toastTimeoutRef = useRef(null);
   const modalCloseTimerRef = useRef(null);
   const modalCloseLockRef = useRef(false);
-  const activeProfileRole = developerMode && roleMode === 'club-leader'
-    ? 'club-leader'
-    : user?.user_metadata?.campustwin_profile_role;
+  const leaderAccessRequestRef = useRef(0);
+  const portalContentRequestRef = useRef(0);
+  const adminSnapshotRequestRef = useRef(0);
+  const leaderAccessUserId = user?.id && !developerMode && isSupabaseConfigured ? user.id : null;
+  const adminAccessUserId = user?.id && !developerMode && isSupabaseConfigured ? user.id : null;
+  const currentAdminConsole = adminConsoleData.userId === adminAccessUserId
+    ? adminConsoleData
+    : { ...adminConsoleData, userId: adminAccessUserId, isAdmin: false, isReady: false, loading: Boolean(adminAccessUserId), error: '', ownRequests: [], contentRecords: [], leaderRequests: [], leaderAssignments: [], leaderTransfers: [], leaderEvents: [], adminRequests: [], auditLog: [], userSummaries: {} };
+  const isAdmin = Boolean(adminAccessUserId && currentAdminConsole.isAdmin && currentAdminConsole.isReady);
+  const campusEvents = useMemo(() => mergeAdminContent(defaultEvents, portalContentRecords, 'event', allowPortalDefaults), [allowPortalDefaults, portalContentRecords]);
+  const campusClubs = useMemo(() => mergeAdminContent(defaultClubs, portalContentRecords, 'club', allowPortalDefaults), [allowPortalDefaults, portalContentRecords]);
+  const campusAnnouncements = useMemo(() => mergeAdminContent(defaultAnnouncements, portalContentRecords, 'announcement', allowPortalDefaults), [allowPortalDefaults, portalContentRecords]);
+  const campusDirectory = useMemo(() => mergeAdminContent(defaultDirectory, portalContentRecords, 'directory', allowPortalDefaults), [allowPortalDefaults, portalContentRecords]);
+  const campusDeadlines = useMemo(() => mergeAdminContent(defaultClassDeadlines, portalContentRecords, 'deadline', allowPortalDefaults), [allowPortalDefaults, portalContentRecords]);
+  const campusClassUpdates = useMemo(() => [
+    ...normalizeLocalClassUpdates(localClassUpdates),
+    ...mergeAdminContent(defaultClassUpdates, portalContentRecords, 'class_update', allowPortalDefaults),
+  ], [allowPortalDefaults, localClassUpdates, portalContentRecords]);
+  const currentLeaderAccess = leaderAccess.userId === leaderAccessUserId
+    ? leaderAccess
+    : {
+      userId: leaderAccessUserId,
+      assignments: [],
+      incomingTransfers: [],
+      outgoingTransfers: [],
+      loading: Boolean(leaderAccessUserId),
+      error: '',
+    };
+  const hasVerifiedLeaderAccess = Boolean(leaderAccessUserId)
+    && !currentLeaderAccess.error
+    && currentLeaderAccess.assignments.length > 0;
 
-  useEffect(() => {
-    setClassUpdates((current) => {
-      let hasLegacySample = false;
-      const normalized = current.map((item) => {
-        if (item.id !== 'project-check-in' || item.author !== 'Course team') return item;
-        hasLegacySample = true;
-        return { ...item, author: 'Class representative' };
+  const refreshLeaderAccess = useCallback(async () => {
+    const requestId = ++leaderAccessRequestRef.current;
+    if (!user?.id || developerMode || !isSupabaseConfigured) {
+      if (requestId !== leaderAccessRequestRef.current) return;
+      setLeaderAccess({ userId: null, assignments: [], incomingTransfers: [], outgoingTransfers: [], loading: false, error: '' });
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      if (requestId !== leaderAccessRequestRef.current) return;
+      setLeaderAccess({ userId: user.id, assignments: [], incomingTransfers: [], outgoingTransfers: [], loading: false, error: 'Secure leader access storage is unavailable.' });
+      return;
+    }
+
+    setLeaderAccess((current) => ({
+      userId: user.id,
+      assignments: current.userId === user.id ? current.assignments : [],
+      incomingTransfers: current.userId === user.id ? current.incomingTransfers : [],
+      outgoingTransfers: current.userId === user.id ? current.outgoingTransfers : [],
+      loading: true,
+      error: '',
+    }));
+    try {
+      const transferColumns = 'id, club_id, club_name, from_user_id, to_user_id, recipient_email, status, created_at';
+      const [assignmentsResult, incomingResult, outgoingResult] = await Promise.all([
+        client.from(CLUB_LEADER_ASSIGNMENTS_TABLE)
+          .select('club_id, club_name, leader_user_id, first_verified_at, updated_at')
+          .eq('leader_user_id', user.id)
+          .order('club_name'),
+        client.from(CLUB_LEADER_TRANSFERS_TABLE)
+          .select(transferColumns)
+          .eq('to_user_id', user.id)
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false }),
+        client.from(CLUB_LEADER_TRANSFERS_TABLE)
+          .select(transferColumns)
+          .eq('from_user_id', user.id)
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false }),
+      ]);
+      if (requestId !== leaderAccessRequestRef.current) return;
+      const error = assignmentsResult.error || incomingResult.error || outgoingResult.error;
+      if (error) {
+        const schemaMissing = ['42P01', 'PGRST202', 'PGRST205'].includes(error.code)
+          || /campustwin_club_leader_(assignments|transfers).*(not found|does not exist)|schema cache/i.test(error.message || '');
+        setLeaderAccess({
+          userId: user.id,
+          assignments: [],
+          incomingTransfers: [],
+          outgoingTransfers: [],
+          loading: false,
+          error: schemaMissing
+            ? 'Verified leader access is not connected yet. A maintainer must apply the Club Leader access migration after the request migration.'
+            : 'Could not confirm leader access. The profile and leader actions remain locked until access can be checked.',
+        });
+        return;
+      }
+      setLeaderAccess({
+        userId: user.id,
+        assignments: Array.isArray(assignmentsResult.data) ? assignmentsResult.data : [],
+        incomingTransfers: Array.isArray(incomingResult.data) ? incomingResult.data : [],
+        outgoingTransfers: Array.isArray(outgoingResult.data) ? outgoingResult.data : [],
+        loading: false,
+        error: '',
       });
-      return hasLegacySample ? normalized : current;
-    });
-  }, [setClassUpdates]);
+    } catch {
+      if (requestId !== leaderAccessRequestRef.current) return;
+      setLeaderAccess({ userId: user.id, assignments: [], incomingTransfers: [], outgoingTransfers: [], loading: false, error: 'Could not confirm leader access. The profile and leader actions remain locked until access can be checked.' });
+    }
+  }, [developerMode, user?.id]);
+
+  const refreshPortalContent = useCallback(async () => {
+    const requestId = ++portalContentRequestRef.current;
+    if (!user?.id || developerMode || !isSupabaseConfigured) {
+      if (requestId === portalContentRequestRef.current) setPortalContentState({ records: [], mode: 'demo' });
+      return { data: [], error: null };
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      if (requestId === portalContentRequestRef.current) setPortalContentState({ records: [], mode: 'unavailable' });
+      return { data: [], error: { message: 'Shared CampusTwin content storage is unavailable.' } };
+    }
+    try {
+      const result = await loadPublicContent(client);
+      if (requestId === portalContentRequestRef.current) {
+        setPortalContentState(result.error
+          ? { records: [], mode: 'unavailable' }
+          : { records: result.data, mode: 'shared' });
+      }
+      return result;
+    } catch {
+      if (requestId === portalContentRequestRef.current) setPortalContentState({ records: [], mode: 'unavailable' });
+      return { data: [], error: { message: 'Shared campus content could not be refreshed.' } };
+    }
+  }, [developerMode, user?.id]);
+
+  const refreshAdminConsole = useCallback(async () => {
+    const requestId = ++adminSnapshotRequestRef.current;
+    if (!user?.id || developerMode || !isSupabaseConfigured) {
+      if (requestId === adminSnapshotRequestRef.current) {
+        setAdminConsoleData({ userId: null, isAdmin: false, isReady: false, loading: false, error: '', ownRequests: [], contentRecords: [], leaderRequests: [], leaderAssignments: [], leaderTransfers: [], leaderEvents: [], adminRequests: [], auditLog: [], userSummaries: {} });
+      }
+      return null;
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      setAdminConsoleData({ userId: user.id, isAdmin: false, isReady: false, loading: false, error: 'Secure CampusTwin administrator storage is unavailable.', ownRequests: [], contentRecords: [], leaderRequests: [], leaderAssignments: [], leaderTransfers: [], leaderEvents: [], adminRequests: [], auditLog: [], userSummaries: {} });
+      return null;
+    }
+    setAdminConsoleData((current) => current.userId === user.id
+      ? { ...current, loading: true, error: '' }
+      : { userId: user.id, isAdmin: false, isReady: false, loading: true, error: '', ownRequests: [], contentRecords: [], leaderRequests: [], leaderAssignments: [], leaderTransfers: [], leaderEvents: [], adminRequests: [], auditLog: [], userSummaries: {} });
+    try {
+      const snapshot = await loadAdminSnapshot(client, user.id);
+      if (requestId === adminSnapshotRequestRef.current) {
+        setAdminConsoleData({ userId: user.id, ...snapshot, loading: false });
+      }
+      return snapshot;
+    } catch {
+      const snapshot = { isAdmin: false, isReady: false, error: 'Secure administrator data could not be loaded. Access stays locked until the database confirms the current role.', ownRequests: [], contentRecords: [], leaderRequests: [], leaderAssignments: [], leaderTransfers: [], leaderEvents: [], adminRequests: [], auditLog: [], userSummaries: {} };
+      if (requestId === adminSnapshotRequestRef.current) setAdminConsoleData({ userId: user.id, ...snapshot, loading: false });
+      return snapshot;
+    }
+  }, [developerMode, user?.id]);
+
+  const refreshSharedClubEvents = useCallback(async () => {
+    if (!user?.id || developerMode || !isSupabaseConfigured) {
+      setSharedClubEvents([]);
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      setSharedClubEvents([]);
+      return;
+    }
+    try {
+      const columns = 'id, club_id, club_name, title, venue, starts_at, ends_at, created_at';
+      let result = await client.from(CLUB_EVENTS_TABLE)
+        .select(`${columns}, is_published`)
+        .eq('is_published', true)
+        .gt('ends_at', new Date().toISOString())
+        .order('starts_at');
+      if (result.error && /is_published|schema cache/i.test(result.error.message || '')) {
+        result = await client.from(CLUB_EVENTS_TABLE)
+          .select(columns)
+          .gt('ends_at', new Date().toISOString())
+          .order('starts_at');
+      }
+      setSharedClubEvents(!result.error && Array.isArray(result.data) ? result.data.map((row) => mapSharedClubEvent(row, campusClubs)) : []);
+    } catch {
+      setSharedClubEvents([]);
+    }
+  }, [campusClubs, developerMode, user?.id]);
+
+  useEffect(() => { refreshLeaderAccess(); }, [refreshLeaderAccess]);
+  useEffect(() => { refreshSharedClubEvents(); }, [refreshSharedClubEvents]);
+  useEffect(() => { refreshAdminConsole(); }, [refreshAdminConsole]);
+  useEffect(() => {
+    refreshPortalContent();
+    if (!user?.id || developerMode || !isSupabaseConfigured) return undefined;
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') refreshPortalContent(); };
+    const interval = window.setInterval(refreshPortalContent, 90000);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [developerMode, refreshPortalContent, user?.id]);
 
   const showModal = useCallback((nextModal) => {
     originCardAnimationRef.current?.cancel();
@@ -1782,32 +2060,93 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   }, [modal]);
 
   const eventList = useMemo(() => {
-    const livePostedEvents = postedEvents.filter((event) => Number.isFinite(Date.parse(event.endsAt)) && Date.parse(event.endsAt) > clockNow);
-    return [...events, ...livePostedEvents].sort((first, second) => getEventStartTimestamp(first) - getEventStartTimestamp(second));
-  }, [postedEvents, clockNow]);
-  const activeEventNotice = postedEvents.find((event) => Date.parse(event.endsAt) > clockNow && !dismissedEventNotices.has(event.id));
-  const unreadCount = announcements.filter((item) => !readAnnouncements.has(item.id)).length;
-  const unreadClassUpdates = roleMode === 'student' ? classUpdates.filter((item) => !seenClassUpdates.has(item.id)) : [];
+    const liveSharedEvents = developerMode
+      ? (adminPreviewState?.leaderEvents || [])
+        .filter((event) => event.is_published && Number.isFinite(Date.parse(event.ends_at)) && Date.parse(event.ends_at) > clockNow)
+        .map((event) => mapSharedClubEvent({
+          id: event.id,
+          club_id: event.club_id,
+          club_name: event.club_name,
+          title: event.title,
+          venue: event.venue,
+          starts_at: event.starts_at,
+          ends_at: event.ends_at,
+          created_at: event.created_at,
+        }, campusClubs))
+      : sharedClubEvents.filter((event) => Number.isFinite(Date.parse(event.endsAt)) && Date.parse(event.endsAt) > clockNow);
+    return [...campusEvents, ...liveSharedEvents].sort((first, second) => getEventStartTimestamp(first) - getEventStartTimestamp(second));
+  }, [adminPreviewState?.leaderEvents, campusClubs, campusEvents, clockNow, developerMode, sharedClubEvents]);
+  const unreadCount = campusAnnouncements.filter((item) => !readAnnouncements.has(item.id)).length;
+  const unreadClassUpdates = roleMode === 'student' ? campusClassUpdates.filter((item) => !seenClassUpdates.has(item.id)) : [];
   const unreadClassUpdateIds = new Set(unreadClassUpdates.map((item) => item.id));
   const notificationCount = unreadCount + unreadClassUpdates.length;
   const searchResults = useMemo(() => {
     const query = searchValue.trim().toLowerCase();
     if (!query) return [];
+    const isLocalPreview = developerMode || !authConfigured;
+    const leaderResult = hasVerifiedLeaderAccess
+      ? { id: 'club-leader-profile', title: 'Club leader profile', detail: 'Manage verified club access, transfer ownership to another account, and publish events for assigned clubs.', type: 'leaderProfile', typeLabel: 'Verified leader access', icon: 'ShieldCheck', color: 'lime' }
+      : { id: 'club-leader-application', title: 'Club leader application', detail: isLocalPreview ? 'Try a browser-only application; the verified profile and event posting stay locked.' : 'Apply for first-time in-person administrator verification, check status messages, or accept a web ownership invitation.', type: 'leaderApplication', typeLabel: isLocalPreview ? 'Application · local preview only' : 'Application · administrator verification', icon: 'ShieldCheck', color: 'lime' };
+    const adminPreviewResult = developerMode ? {
+      id: 'admin-profile-preview',
+      title: 'Administrator profile preview',
+      detail: 'Explore sample campus-content, Club Leader review, moderation, and audit screens. Local-only; real permissions and handoff stay locked.',
+      type: 'adminPreview',
+      typeLabel: 'Admin preview · no permissions',
+      icon: 'ShieldCheck',
+      color: 'lime',
+    } : null;
     const allResults = [
-      { id: 'club-leader-profile', title: 'Club leader profile', detail: developerMode || !authConfigured ? 'Explore the local profile and browser-only request flow; a preview role is not verification.' : 'Request club or core-team verification, check your status, and find club-management tools.', type: 'leaderProfile', typeLabel: developerMode || !authConfigured ? 'Profile · local preview only' : 'Your profile · club verification', icon: 'ShieldCheck', color: 'lime' },
+      ...(adminPreviewResult ? [adminPreviewResult] : []),
+      leaderResult,
       ...eventList.map((item) => ({ id: item.id, title: item.title, detail: item.summary, type: 'event', typeLabel: `Event · ${item.category}`, icon: item.icon, color: item.color, item })),
-      ...clubs.map((item) => ({ id: item.id, title: item.name, detail: `${item.category} ${item.description}`, type: 'club', typeLabel: `Community · ${item.category}`, icon: item.icon, color: item.color, item })),
-      ...directory.map((item) => ({ id: item.id, title: item.name, detail: `${item.category} ${item.detail}`, type: 'directory', typeLabel: `Directory · ${item.category}`, icon: item.icon, color: item.color, item })),
-      ...announcements.map((item) => ({ id: item.id, title: item.title, detail: `${item.category} ${item.body}`, type: 'notice', typeLabel: `Announcement · ${item.category}`, icon: item.icon, color: item.color, item })),
+      ...campusClubs.map((item) => ({ id: item.id, title: item.name, detail: `${item.category} ${item.description}`, type: 'club', typeLabel: `Community · ${item.category}`, icon: item.icon, color: item.color, item })),
+      ...campusDirectory.map((item) => ({ id: item.id, title: item.name, detail: `${item.category} ${item.detail}`, type: 'directory', typeLabel: `Directory · ${item.category}`, icon: item.icon, color: item.color, item })),
+      ...campusAnnouncements.map((item) => ({ id: item.id, title: item.title, detail: `${item.category} ${item.body}`, type: 'notice', typeLabel: `Announcement · ${item.category}`, icon: item.icon, color: item.color, item })),
     ];
     return allResults.filter((item) => `${item.title} ${item.detail}`.toLowerCase().includes(query)).slice(0, 6);
-  }, [authConfigured, developerMode, eventList, searchValue]);
+  }, [authConfigured, campusAnnouncements, campusClubs, campusDirectory, developerMode, eventList, hasVerifiedLeaderAccess, searchValue]);
 
   const showToast = useCallback((message) => {
     setToast(message);
     window.clearTimeout(toastTimeoutRef.current);
     toastTimeoutRef.current = window.setTimeout(() => setToast(''), 3400);
   }, []);
+  const runLeaderTransferAction = useCallback(async (functionName, args, requiresCurrentLeader = false) => {
+    if (!user?.id || developerMode || !isSupabaseConfigured) {
+      return { error: { message: 'Sign in to a regular CampusTwin account to transfer verified ownership.' } };
+    }
+    if (requiresCurrentLeader && !hasVerifiedLeaderAccess) {
+      return { error: { message: 'Only the current verified Club Leader can transfer ownership.' } };
+    }
+    const client = getSupabaseClient();
+    if (!client) return { error: { message: 'Secure Club Leader transfer storage is unavailable.' } };
+    try {
+      const result = await client.rpc(functionName, args);
+      if (!result.error) await refreshLeaderAccess();
+      return result;
+    } catch {
+      return { error: { message: 'The transfer could not be completed. Check your connection and try again.' } };
+    }
+  }, [developerMode, hasVerifiedLeaderAccess, refreshLeaderAccess, user?.id]);
+  const requestLeaderTransfer = useCallback((clubId, email) => runLeaderTransferAction(
+    'campustwin_request_club_leader_transfer',
+    { p_club_id: clubId, p_recipient_email: email },
+    true,
+  ), [runLeaderTransferAction]);
+  const acceptLeaderTransfer = useCallback((transferId) => runLeaderTransferAction(
+    'campustwin_accept_club_leader_transfer',
+    { p_transfer_id: transferId },
+  ), [runLeaderTransferAction]);
+  const declineLeaderTransfer = useCallback((transferId) => runLeaderTransferAction(
+    'campustwin_decline_club_leader_transfer',
+    { p_transfer_id: transferId },
+  ), [runLeaderTransferAction]);
+  const cancelLeaderTransfer = useCallback((transferId) => runLeaderTransferAction(
+    'campustwin_cancel_club_leader_transfer',
+    { p_transfer_id: transferId },
+    true,
+  ), [runLeaderTransferAction]);
   const signOut = useCallback(async () => {
     if (!onSignOut) return;
     const { error } = await onSignOut();
@@ -1821,14 +2160,14 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
 
   useEffect(() => {
     const endTimes = [
-      ...postedEvents.map((event) => Date.parse(event.endsAt)),
-      ...classUpdates.map((item) => getClassPinExpiry(item)),
+      ...sharedClubEvents.map((event) => Date.parse(event.endsAt)),
+      ...campusClassUpdates.map((item) => getClassPinExpiry(item)),
     ].filter((endTime) => Number.isFinite(endTime) && endTime > clockNow);
     if (!endTimes.length) return undefined;
     const nextEndTime = Math.min(...endTimes);
     const timer = window.setTimeout(() => setClockNow(Date.now()), Math.min(nextEndTime - clockNow, 2147483647));
     return () => window.clearTimeout(timer);
-  }, [classUpdates, postedEvents, clockNow]);
+  }, [campusClassUpdates, sharedClubEvents, clockNow]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -1839,9 +2178,14 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   }, []);
 
   const navigate = useCallback((page) => {
-    const isPageChange = activePage !== page;
+    let targetPage = page;
+    if (page === 'leaderProfile' && !hasVerifiedLeaderAccess) targetPage = 'leaderApplication';
+    if (page === 'adminConsole' && !isAdmin && !developerMode) targetPage = user?.id ? 'adminRequest' : 'overview';
+    if (page === 'adminRequest' && (developerMode || !user?.id)) targetPage = 'overview';
+    if (page === 'adminRequest' && isAdmin) targetPage = 'adminConsole';
+    const isPageChange = activePage !== targetPage;
     if (isPageChange) setIsPageTransitionSettled(false);
-    setActivePage(page);
+    setActivePage(targetPage);
     setIsMobileNavOpen(false);
     setIsNotificationsOpen(false);
     setSearchOpen(false);
@@ -1850,7 +2194,15 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
       const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
       window.scrollTo({ top: 0, behavior });
     }
-  }, [activePage]);
+  }, [activePage, developerMode, hasVerifiedLeaderAccess, isAdmin, user?.id]);
+
+  useEffect(() => {
+    if (activePage === 'leaderProfile' && !currentLeaderAccess.loading && !hasVerifiedLeaderAccess) navigate('leaderApplication');
+  }, [activePage, currentLeaderAccess.loading, hasVerifiedLeaderAccess, navigate]);
+  useEffect(() => {
+    if (activePage === 'adminConsole' && !developerMode && !currentAdminConsole.loading && !isAdmin) navigate('overview');
+    else if (activePage === 'adminRequest' && isAdmin) navigate('adminConsole');
+  }, [activePage, currentAdminConsole.loading, developerMode, isAdmin, navigate]);
 
   const restartPreview = useCallback(() => {
     originCardAnimationRef.current?.cancel();
@@ -1877,19 +2229,19 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   }, [setReadAnnouncements]);
 
   const markAllRead = useCallback(() => {
-    setReadAnnouncements(new Set(announcements.map((item) => item.id)));
+    setReadAnnouncements(new Set(campusAnnouncements.map((item) => item.id)));
     showToast('All announcements have been marked as read.');
-  }, [setReadAnnouncements, showToast]);
+  }, [campusAnnouncements, setReadAnnouncements, showToast]);
 
   const markAllClassUpdatesRead = useCallback(() => {
-    setSeenClassUpdates((current) => new Set([...current, ...classUpdates.map((item) => item.id)]));
-  }, [classUpdates, setSeenClassUpdates]);
+    setSeenClassUpdates((current) => new Set([...current, ...campusClassUpdates.map((item) => item.id)]));
+  }, [campusClassUpdates, setSeenClassUpdates]);
 
   const markAllNotificationsRead = useCallback(() => {
-    setReadAnnouncements(new Set(announcements.map((item) => item.id)));
+    setReadAnnouncements(new Set(campusAnnouncements.map((item) => item.id)));
     markAllClassUpdatesRead();
     showToast('All updates have been marked as read.');
-  }, [markAllClassUpdatesRead, setReadAnnouncements, showToast]);
+  }, [campusAnnouncements, markAllClassUpdatesRead, setReadAnnouncements, showToast]);
 
   const toggleRegistration = useCallback((event) => {
     setRegisteredEvents((current) => {
@@ -1933,7 +2285,13 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   }, [navigate, setNoticeRead, showModal]);
 
   const chooseSearchResult = useCallback((result) => {
-    const targetPage = result.type === 'leaderProfile' ? 'leaderProfile' : result.type === 'notice' ? 'announcements' : result.type === 'event' ? 'events' : result.type === 'club' ? 'clubs' : 'directory';
+    const targetPage = result.type === 'adminPreview' ? 'adminConsole'
+      : result.type === 'leaderProfile'
+        ? hasVerifiedLeaderAccess ? 'leaderProfile' : 'leaderApplication'
+      : result.type === 'leaderApplication' ? 'leaderApplication'
+        : result.type === 'notice' ? 'announcements'
+          : result.type === 'event' ? 'events'
+            : result.type === 'club' ? 'clubs' : 'directory';
     setSearchOpen(false);
     setSearchValue('');
     if (activePage !== targetPage) setIsPageTransitionSettled(false);
@@ -1948,12 +2306,20 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
     }
     const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     window.scrollTo({ top: 0, behavior });
-  }, [activePage, setNoticeRead, showModal]);
+  }, [activePage, hasVerifiedLeaderAccess, setNoticeRead, showModal]);
 
+  const openLeaderArea = useCallback(() => navigate(hasVerifiedLeaderAccess ? 'leaderProfile' : 'leaderApplication'), [hasVerifiedLeaderAccess, navigate]);
+  const openAdminArea = useCallback(() => navigate(developerMode ? 'adminConsole' : isAdmin ? 'adminConsole' : 'adminRequest'), [developerMode, isAdmin, navigate]);
   const openFeedback = useCallback(() => showModal({ type: 'feedback' }), [showModal]);
   const openEvent = useCallback((event, origin) => showModal({ type: 'event', item: event, origin }), [showModal]);
   const openClub = useCallback((club, origin) => showModal({ type: 'club', item: club, origin }), [showModal]);
-  const openPostEvent = useCallback(() => showModal({ type: 'post-event' }), [showModal]);
+  const openPostEvent = useCallback(() => {
+    if (developerMode || !hasVerifiedLeaderAccess) {
+      showToast('Club event publishing is available only to a currently verified Club Leader.');
+      return;
+    }
+    showModal({ type: 'post-event' });
+  }, [developerMode, hasVerifiedLeaderAccess, showModal, showToast]);
   const openPostClassUpdate = useCallback(() => showModal({ type: 'class-update' }), [showModal]);
   const publishClassUpdate = useCallback((update) => {
     if (roleMode !== 'class-representative') {
@@ -1970,8 +2336,8 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
       }
     }
 
-    setClassUpdates((current) => {
-      const safeCurrent = normalizeClassUpdates(current);
+    setLocalClassUpdates((current) => {
+      const safeCurrent = normalizeLocalClassUpdates(current);
       const now = Date.now();
       const updates = update.pinnedUntil
         ? safeCurrent.map((item) => getClassPinExpiry(item) > now ? { ...item, pinnedUntil: null } : item)
@@ -1980,40 +2346,317 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
     });
     closeModal();
     showToast(update.pinnedUntil ? 'Pinned class update added to this browser preview.' : 'Class update added to this browser preview.');
-  }, [closeModal, roleMode, setClassUpdates, showToast]);
+  }, [closeModal, roleMode, setLocalClassUpdates, showToast]);
   const removeClassUpdate = useCallback((id) => {
-    setClassUpdates((current) => current.filter((item) => item.id !== id));
+    setLocalClassUpdates((current) => current.filter((item) => item.id !== id));
     showToast('Class update removed from this browser preview.');
-  }, [setClassUpdates, showToast]);
-  const publishClubEvent = useCallback((event) => {
-    if (!developerMode) {
-      showToast('Club-event publishing is only available in Developer Mode preview.');
+  }, [setLocalClassUpdates, showToast]);
+  const publishClubEvent = useCallback(async (event) => {
+    if (developerMode || !user?.id || !hasVerifiedLeaderAccess || !isSupabaseConfigured) {
+      showToast('Only the currently verified Club Leader can publish a club event.');
       return;
     }
-    setPostedEvents((current) => [event, ...current]);
-    setDismissedEventNotices((current) => {
-      const next = new Set(current);
-      next.delete(event.id);
-      return next;
+    const client = getSupabaseClient();
+    if (!client) {
+      showToast('Secure event publishing is unavailable. No event was published.');
+      return;
+    }
+    const { data, error } = await client.rpc('campustwin_publish_club_event', {
+      p_club_id: event.clubId,
+      p_title: event.title,
+      p_starts_at: event.startsAt,
+      p_ends_at: event.endsAt,
+      p_venue: event.venue,
     });
+    if (error) {
+      showToast(error.message?.includes('campustwin_publish_club_event')
+        ? 'The verified leader publishing migration is not applied. No event was published.'
+        : 'The event could not be published for this verified club. No event was saved.');
+      return;
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row?.id) {
+      await refreshSharedClubEvents();
+      closeModal();
+      showToast('Event submitted. Refresh the event list to confirm it is visible.');
+      return;
+    }
+    const publishedEvent = mapSharedClubEvent(row, campusClubs);
+    setSharedClubEvents((current) => [publishedEvent, ...current.filter((item) => item.id !== publishedEvent.id)]);
+    setActiveEventNotice(publishedEvent);
     setClockNow(Date.now());
     closeModal();
-    showToast('Club event added to this browser preview.');
-  }, [closeModal, developerMode, setDismissedEventNotices, setPostedEvents, showToast]);
-  const dismissEventNotice = useCallback((id) => {
-    setDismissedEventNotices((current) => new Set([...current, id]));
-  }, [setDismissedEventNotices]);
+    showToast(`Club event published for ${publishedEvent.host}.`);
+  }, [campusClubs, closeModal, developerMode, hasVerifiedLeaderAccess, refreshSharedClubEvents, showToast, user?.id]);
+  const dismissEventNotice = useCallback(() => setActiveEventNotice(null), []);
 
-  const canPostClubEvents = developerMode; // A local-only capability for the Developer Mode preview; not real authorization.
+  const runAdminRpc = useCallback(async (functionName, args, options = {}) => {
+    if (!user?.id || developerMode || !isSupabaseConfigured || !isAdmin) {
+      return { error: { message: 'Only the currently active CampusTwin administrator can perform this action.' } };
+    }
+    const client = getSupabaseClient();
+    if (!client) return { error: { message: 'Secure CampusTwin administrator storage is unavailable.' } };
+    try {
+      const result = await client.rpc(functionName, args);
+      if (result.error) return result;
+      if (options.fullHandoff) {
+        setAdminConsoleData((current) => ({ ...current, isAdmin: false, isReady: false, loading: true }));
+      }
+      const refreshes = [refreshAdminConsole()];
+      if (options.refreshLeaderAccess) refreshes.push(refreshLeaderAccess());
+      if (options.refreshClubEvents) refreshes.push(refreshSharedClubEvents());
+      await Promise.all(refreshes);
+      return result;
+    } catch {
+      return { error: { message: 'The administrator action could not be completed. Check the connection and try again.' } };
+    }
+  }, [developerMode, isAdmin, refreshAdminConsole, refreshLeaderAccess, refreshSharedClubEvents, user?.id]);
+
+  const saveAdminContent = useCallback(async (type, id, payload, status) => {
+    if (!user?.id || developerMode || !isAdmin || !isSupabaseConfigured) {
+      return { error: { message: 'Only the active CampusTwin administrator can change shared portal content.' } };
+    }
+    const client = getSupabaseClient();
+    if (!client) return { error: { message: 'Secure shared content storage is unavailable.' } };
+    const normalized = normalizeAdminPayload(type, payload);
+    if (type === 'event') {
+      const startsAt = new Date(normalized.startsAt || '');
+      const endsAt = new Date(normalized.endsAt || '');
+      if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt) {
+        return { error: { message: 'Choose valid event start and end times, with the end after the start.' } };
+      }
+    }
+    if (type === 'deadline' && !Number.isFinite(new Date(normalized.dueAt || '').getTime())) {
+      return { error: { message: 'Choose a valid deadline date and time.' } };
+    }
+    try {
+      const result = await client.from(ADMIN_CONTENT_TABLE).upsert({
+        content_type: type,
+        content_id: id,
+        payload: normalized,
+        status,
+      }, { onConflict: 'content_type,content_id' });
+      if (result.error) return result;
+      await Promise.all([refreshPortalContent(), refreshAdminConsole()]);
+      return { data: true, error: null };
+    } catch {
+      return { error: { message: 'Shared portal content could not be saved. No change was published.' } };
+    }
+  }, [developerMode, isAdmin, refreshAdminConsole, refreshPortalContent, user?.id]);
+
+  const saveAdminPreviewContent = useCallback(async (type, id, payload, status) => {
+    if (!developerMode || !adminPreviewState) {
+      return { error: { message: 'The local administrator preview is only available in Developer Mode.' } };
+    }
+    const existing = adminPreviewState.contentRecords.find((record) => record.content_type === type && record.content_id === id);
+    if (!existing && adminPreviewState.contentRecords.length >= 100) {
+      return { error: { message: 'The local preview is limited to 100 changed content records to keep memory use bounded.' } };
+    }
+    const now = new Date().toISOString();
+    const record = {
+      content_type: type,
+      content_id: id,
+      payload,
+      status,
+      created_by: existing?.created_by || developerPreviewUser.id,
+      updated_by: developerPreviewUser.id,
+      created_at: existing?.created_at || now,
+      updated_at: now,
+    };
+    setAdminPreviewState((current) => {
+      if (!current) return current;
+      const audited = addPreviewAuditEntry(current, existing ? 'content_updated' : 'content_created', type, id, { status }, now);
+      return { ...audited, contentRecords: upsertPreviewContent(current.contentRecords, record) };
+    });
+    setPortalContentState((current) => ({
+      ...current,
+      mode: 'demo',
+      records: upsertPreviewContent(current.records, record),
+    }));
+    return { data: true, error: null };
+  }, [adminPreviewState, developerMode]);
+
+  const reviewAdminPreviewLeaderRequest = useCallback(async (requestId, decision, details = {}) => {
+    if (!developerMode) return { error: { message: 'Leader reviews are disabled outside the local admin preview.' } };
+    const now = new Date().toISOString();
+    setAdminPreviewState((current) => {
+      const request = current?.leaderRequests.find((item) => item.id === requestId);
+      if (!current || !request) return current;
+      const updatedRequest = {
+        ...request,
+        reviewer_id: developerPreviewUser.id,
+        reviewer_message: details.message || '',
+        reviewed_at: now,
+        ...(decision === 'accept' ? { status: 'approved', verified_club_id: details.verifiedClubId } : {}),
+        ...(decision === 'reject' ? { status: 'rejected' } : {}),
+      };
+      let next = {
+        ...current,
+        leaderRequests: current.leaderRequests.map((item) => item.id === requestId ? updatedRequest : item),
+      };
+      if (decision === 'accept') {
+        const assignment = {
+          club_id: details.verifiedClubId,
+          club_name: request.club_name,
+          request_id: request.id,
+          leader_user_id: request.requester_id,
+          first_verified_at: now,
+          verified_by: developerPreviewUser.id,
+          updated_at: now,
+          is_active: true,
+        };
+        const assignments = current.leaderAssignments.filter((item) => item.club_id !== assignment.club_id);
+        next = { ...next, leaderAssignments: [assignment, ...assignments] };
+      }
+      const action = decision === 'accept' ? 'leader_application_accepted_preview'
+        : decision === 'reject' ? 'leader_application_rejected_preview' : 'leader_application_message_preview';
+      return addPreviewAuditEntry(next, action, 'club_leader_request', requestId, { preview: true }, now);
+    });
+    return { data: true, error: null };
+  }, [developerMode]);
+
+  const revokeAdminPreviewAssignment = useCallback(async (clubId) => {
+    if (!developerMode) return { error: { message: 'Assignment changes are disabled outside the local admin preview.' } };
+    const now = new Date().toISOString();
+    setAdminPreviewState((current) => {
+      if (!current?.leaderAssignments.some((item) => item.club_id === clubId && item.is_active)) return current;
+      const next = {
+        ...current,
+        leaderAssignments: current.leaderAssignments.map((item) => item.club_id === clubId ? { ...item, is_active: false, updated_at: now } : item),
+      };
+      return addPreviewAuditEntry(next, 'leader_assignment_revoked_preview', 'club_leader_assignment', clubId, {}, now);
+    });
+    return { data: true, error: null };
+  }, [developerMode]);
+
+  const cancelAdminPreviewTransfer = useCallback(async (transferId) => {
+    if (!developerMode) return { error: { message: 'Transfer changes are disabled outside the local admin preview.' } };
+    const now = new Date().toISOString();
+    setAdminPreviewState((current) => {
+      if (!current?.leaderTransfers.some((item) => item.id === transferId && item.status === 'pending')) return current;
+      const transfer = current.leaderTransfers.find((item) => item.id === transferId);
+      const next = { ...current, leaderTransfers: current.leaderTransfers.map((item) => item.id === transferId ? { ...item, status: 'cancelled', responded_at: now } : item) };
+      return addPreviewAuditEntry(next, 'leader_transfer_cancelled_preview', 'club_leader_transfer', transferId, { club_id: transfer.club_id }, now);
+    });
+    return { data: true, error: null };
+  }, [developerMode]);
+
+  const moderateAdminPreviewEvent = useCallback(async (eventId, shouldPublish) => {
+    if (!developerMode) return { error: { message: 'Event moderation is disabled outside the local admin preview.' } };
+    const now = new Date().toISOString();
+    setAdminPreviewState((current) => {
+      const event = current?.leaderEvents.find((item) => item.id === eventId);
+      if (!current || !event) return current;
+      const next = {
+        ...current,
+        leaderEvents: current.leaderEvents.map((item) => item.id === eventId
+          ? { ...item, is_published: shouldPublish, moderated_by: developerPreviewUser.id, moderated_at: now }
+          : item),
+      };
+      return addPreviewAuditEntry(next, shouldPublish ? 'leader_event_published_preview' : 'leader_event_hidden_preview', 'club_event', eventId, { club_id: event.club_id }, now);
+    });
+    return { data: true, error: null };
+  }, [developerMode]);
+
+  const handoffAdminPreviewControl = useCallback(async () => ({
+    error: { message: 'A real administrator handoff cannot be performed in Developer Mode.' },
+  }), []);
+
+  const reviewLeaderRequest = useCallback((requestId, decision, details = {}) => runAdminRpc(
+    'campustwin_admin_review_club_leader_request',
+    {
+      p_request_id: requestId,
+      p_decision: decision,
+      p_reviewer_message: details.message || '',
+      p_verified_club_id: details.verifiedClubId || null,
+      p_physical_verified: details.physicalConfirmed === true,
+    },
+    { refreshLeaderAccess: true },
+  ), [runAdminRpc]);
+  const revokeLeaderAssignment = useCallback((clubId) => runAdminRpc(
+    'campustwin_admin_revoke_club_leader_assignment', { p_club_id: clubId }, { refreshLeaderAccess: true },
+  ), [runAdminRpc]);
+  const cancelAdminLeaderTransfer = useCallback((transferId) => runAdminRpc(
+    'campustwin_admin_cancel_club_leader_transfer', { p_transfer_id: transferId }, { refreshLeaderAccess: true },
+  ), [runAdminRpc]);
+  const moderateAdminLeaderEvent = useCallback((eventId, shouldPublish) => runAdminRpc(
+    'campustwin_admin_moderate_club_event', { p_event_id: eventId, p_is_published: shouldPublish }, { refreshClubEvents: true },
+  ), [runAdminRpc]);
+  const handoffAdminControl = useCallback((requestId, message) => runAdminRpc(
+    'campustwin_admin_transfer_control',
+    { p_request_id: requestId, p_reviewer_message: message || '' },
+    { fullHandoff: true },
+  ), [runAdminRpc]);
+  const submitAdminRequest = useCallback(async (requestNote) => {
+    if (!user?.id || developerMode || !isSupabaseConfigured) {
+      return { error: { message: 'Sign in with a confirmed CampusTwin account to request administrator access.' } };
+    }
+    if (!currentAdminConsole.isReady) {
+      return { error: { message: currentAdminConsole.error || 'Secure administrator request storage is not ready.' } };
+    }
+    const client = getSupabaseClient();
+    if (!client) return { error: { message: 'Secure administrator request storage is unavailable.' } };
+    try {
+      const result = await client.rpc('campustwin_submit_admin_request', { p_request_note: requestNote || '' });
+      if (!result.error) await refreshAdminConsole();
+      return result;
+    } catch {
+      return { error: { message: getAdminStorageError({ code: 'PGRST202', message: 'campustwin_admin_requests function not found' }) } };
+    }
+  }, [currentAdminConsole.error, currentAdminConsole.isReady, developerMode, refreshAdminConsole, user?.id]);
+  const refreshAdminWorkspace = useCallback(async () => {
+    await Promise.all([refreshAdminConsole(), refreshPortalContent(), refreshLeaderAccess(), refreshSharedClubEvents()]);
+  }, [refreshAdminConsole, refreshLeaderAccess, refreshPortalContent, refreshSharedClubEvents]);
+
+  const canPostClubEvents = hasVerifiedLeaderAccess && !developerMode;
+  const showAdminRequest = Boolean(user?.id && authConfigured && !developerMode && !isAdmin);
+  const showAdminPreview = developerMode;
+  const leaderClubs = currentLeaderAccess.assignments.map((assignment) => {
+    const sampleClub = campusClubs.find((club) => club.id === assignment.club_id);
+    return { id: assignment.club_id, name: assignment.club_name, color: sampleClub?.color || 'lime', icon: sampleClub?.icon || 'UsersRound' };
+  });
+
+  if (activePage === 'adminConsole' && (isAdmin || developerMode)) {
+    const adminPageData = developerMode ? adminPreviewState : currentAdminConsole;
+    return <AdminConsolePage
+      user={user}
+      isPreview={developerMode}
+      contentRecords={adminPageData?.contentRecords || []}
+      leaderRequests={adminPageData?.leaderRequests || []}
+      leaderAssignments={adminPageData?.leaderAssignments || []}
+      leaderTransfers={adminPageData?.leaderTransfers || []}
+      leaderEvents={adminPageData?.leaderEvents || []}
+      adminRequests={adminPageData?.adminRequests || []}
+      auditLog={adminPageData?.auditLog || []}
+      userSummaries={adminPageData?.userSummaries || {}}
+      clubs={campusClubs}
+      loadError={developerMode ? '' : currentAdminConsole.error}
+      isRefreshing={developerMode ? false : currentAdminConsole.loading}
+      onRefresh={developerMode ? () => {} : refreshAdminWorkspace}
+      onExit={() => navigate('overview')}
+      onSignOut={developerMode ? onExitDeveloperMode : signOut}
+      onSaveContent={developerMode ? saveAdminPreviewContent : saveAdminContent}
+      onReviewLeaderRequest={developerMode ? reviewAdminPreviewLeaderRequest : reviewLeaderRequest}
+      onRevokeAssignment={developerMode ? revokeAdminPreviewAssignment : revokeLeaderAssignment}
+      onCancelLeaderTransfer={developerMode ? cancelAdminPreviewTransfer : cancelAdminLeaderTransfer}
+      onModerateLeaderEvent={developerMode ? moderateAdminPreviewEvent : moderateAdminLeaderEvent}
+      onHandoffAdmin={developerMode ? handoffAdminPreviewControl : handoffAdminControl}
+    />;
+  }
+
   let currentPage;
   if (activePage === 'events') currentPage = <EventsPage onOpenEvent={openEvent} registeredEvents={registeredEvents} eventList={eventList} />;
-  else if (activePage === 'clubs') currentPage = <ClubsPage clubsJoined={clubsJoined} onToggleClub={(club) => { const wasJoined = clubsJoined.has(club.id); toggleClub(club); if (!wasJoined) showToast(`Your membership status for ${club.name} was updated.`); }} onOpenClub={openClub} onOpenEvent={openEvent} eventList={eventList} onPostEvent={canPostClubEvents ? openPostEvent : undefined} profileRole={activeProfileRole} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
-  else if (activePage === 'leaderProfile') currentPage = <ClubLeaderProfilePage user={user} developerMode={developerMode} previewLeaderMode={developerMode && roleMode === 'club-leader'} />;
-  else if (activePage === 'class') currentPage = <ClassPage roleMode={roleMode} classUpdates={classUpdates} unreadClassUpdateIds={unreadClassUpdateIds} completedTasks={completedClassTasks} onToggleTask={toggleClassTask} onPostUpdate={openPostClassUpdate} onRemoveUpdate={removeClassUpdate} onMarkUpdatesRead={markAllClassUpdatesRead} clockNow={clockNow} />;
-  else if (activePage === 'directory') currentPage = <DirectoryPage />;
-  else if (activePage === 'announcements') currentPage = <AnnouncementsPage readAnnouncements={readAnnouncements} onReadNotice={setNoticeRead} onAllRead={markAllRead} onOpenNotice={(item, origin) => showModal({ type: 'notice', item, origin })} />;
+  else if (activePage === 'clubs') currentPage = <ClubsPage clubsJoined={clubsJoined} clubList={campusClubs} onToggleClub={(club) => { const wasJoined = clubsJoined.has(club.id); toggleClub(club); if (!wasJoined) showToast(`Your membership status for ${club.name} was updated.`); }} onOpenClub={openClub} onOpenEvent={openEvent} eventList={eventList} onPostEvent={canPostClubEvents ? openPostEvent : undefined} hasVerifiedLeaderAccess={hasVerifiedLeaderAccess} onOpenLeaderArea={openLeaderArea} isLocalPreview={developerMode || !authConfigured} />;
+  else if (activePage === 'leaderApplication') currentPage = <ClubLeaderApplicationPage key={`${developerMode ? 'developer' : 'account'}-${user?.id || 'local'}`} user={user} developerMode={developerMode} clubList={campusClubs} assignments={currentLeaderAccess.assignments} accessLoading={currentLeaderAccess.loading} accessError={currentLeaderAccess.error} incomingTransfers={currentLeaderAccess.incomingTransfers} onAcceptTransfer={acceptLeaderTransfer} onDeclineTransfer={declineLeaderTransfer} onRefreshAccess={refreshLeaderAccess} onOpenLeaderProfile={() => navigate('leaderProfile')} />;
+  else if (activePage === 'leaderProfile') currentPage = hasVerifiedLeaderAccess
+    ? <ClubLeaderPortalPage user={user} assignments={currentLeaderAccess.assignments} outgoingTransfers={currentLeaderAccess.outgoingTransfers} onRequestTransfer={requestLeaderTransfer} onCancelTransfer={cancelLeaderTransfer} onPostEvent={openPostEvent} />
+    : <LeaderProfileLockedPage isLoading={currentLeaderAccess.loading} error={currentLeaderAccess.error} onOpenApplication={() => navigate('leaderApplication')} />;
+  else if (activePage === 'class') currentPage = <ClassPage roleMode={roleMode} deadlineList={campusDeadlines} classUpdates={campusClassUpdates} unreadClassUpdateIds={unreadClassUpdateIds} completedTasks={completedClassTasks} onToggleTask={toggleClassTask} onPostUpdate={openPostClassUpdate} onRemoveUpdate={removeClassUpdate} onMarkUpdatesRead={markAllClassUpdatesRead} clockNow={clockNow} />;
+  else if (activePage === 'directory') currentPage = <DirectoryPage directoryList={campusDirectory} />;
+  else if (activePage === 'announcements') currentPage = <AnnouncementsPage announcementList={campusAnnouncements} readAnnouncements={readAnnouncements} onReadNotice={setNoticeRead} onAllRead={markAllRead} onOpenNotice={(item, origin) => showModal({ type: 'notice', item, origin })} />;
+  else if (activePage === 'adminRequest') currentPage = <AdminAccessRequestPage user={user} requests={currentAdminConsole.ownRequests} isAdmin={isAdmin} isSecureReady={currentAdminConsole.isReady} isLoading={currentAdminConsole.loading} loadError={currentAdminConsole.error} isRefreshing={currentAdminConsole.loading} onSubmit={submitAdminRequest} onRefresh={refreshAdminConsole} onOpenConsole={() => navigate('adminConsole')} />;
   else if (activePage === 'updateLog') currentPage = <UpdateLogPage />;
-  else currentPage = <OverviewPage navigate={navigate} onOpenEvent={openEvent} onOpenNotice={openNotice} registeredEvents={registeredEvents} readAnnouncements={readAnnouncements} eventList={eventList} unreadClassUpdates={unreadClassUpdates} displayName={displayName} profileRole={activeProfileRole} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
+  else currentPage = <OverviewPage navigate={navigate} onOpenEvent={openEvent} onOpenNotice={openNotice} registeredEvents={registeredEvents} readAnnouncements={readAnnouncements} eventList={eventList} announcementList={campusAnnouncements} unreadClassUpdates={unreadClassUpdates} displayName={displayName} hasVerifiedLeaderAccess={hasVerifiedLeaderAccess} onOpenLeaderArea={openLeaderArea} isLocalPreview={developerMode || !authConfigured} />;
 
   const hasLiveCardOrigin = Boolean(modal?.origin?.element?.isConnected);
   const isOriginModalClosing = Boolean(isModalClosing && modal?.origin && typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function');
@@ -2021,17 +2664,50 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
 
   return (
     <div className={`app-shell${isModalClosing ? ' app-shell-modal-closing' : ''}${isOriginModalClosing ? ' app-shell-modal-origin-closing' : ''}${usesSharedCardExpansion ? ' app-shell-modal-origin-active' : ''}`}>
-      <Sidebar activePage={activePage} navigate={navigate} unreadCount={unreadCount} unreadClassUpdateCount={unreadClassUpdates.length} isOpen={isMobileNavOpen} onClose={() => setIsMobileNavOpen(false)} onFeedback={openFeedback} eventList={eventList} registeredEvents={registeredEvents} clubsJoined={clubsJoined} roleMode={roleMode} onRoleChange={setRoleMode} onOpenEvent={openEvent} onOpenClub={openClub} profileName={displayName} profileEmail={developerMode ? 'Developer mode · local only' : user?.email || 'Local demo · not signed in'} profileRoleLabel={developerMode ? (roleMode === 'club-leader' ? 'Club leader preview · local only' : '') : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader · self-reported' : 'Student account'} profileInitials={userInitials} onSignOut={developerMode ? onExitDeveloperMode : authConfigured ? signOut : undefined} developerMode={developerMode} onRestartPreview={restartPreview} />
+      <Sidebar
+        activePage={activePage}
+        navigate={navigate}
+        unreadCount={unreadCount}
+        unreadClassUpdateCount={unreadClassUpdates.length}
+        isOpen={isMobileNavOpen}
+        onClose={() => setIsMobileNavOpen(false)}
+        onFeedback={openFeedback}
+        eventList={eventList}
+        clubList={campusClubs}
+        registeredEvents={registeredEvents}
+        clubsJoined={clubsJoined}
+        roleMode={roleMode}
+        onRoleChange={setRoleMode}
+        onOpenEvent={openEvent}
+        onOpenClub={openClub}
+        profileName={displayName}
+        profileEmail={developerMode ? 'Developer mode · local only' : user?.email || 'Local demo · not signed in'}
+        profileRoleLabel={developerMode ? 'Admin profile preview · no real permissions' : isAdmin ? 'CampusTwin administrator' : hasVerifiedLeaderAccess ? 'Verified club leader' : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader · self-reported' : 'Student account'}
+        profileInitials={userInitials}
+        onSignOut={developerMode ? onExitDeveloperMode : authConfigured ? signOut : undefined}
+        developerMode={developerMode}
+        onRestartPreview={restartPreview}
+        hasVerifiedLeaderAccess={hasVerifiedLeaderAccess}
+        isAdmin={isAdmin}
+        showAdminRequest={showAdminRequest}
+        showAdminPreview={showAdminPreview}
+        pendingAdminRequestCount={(developerMode ? adminPreviewState?.adminRequests || [] : currentAdminConsole.adminRequests).filter((request) => request.status === 'pending').length}
+      />
       <div className="workspace">
         <Topbar
           activePage={activePage}
           roleMode={roleMode}
           profileRole={user?.user_metadata?.campustwin_profile_role}
+          hasVerifiedLeaderAccess={hasVerifiedLeaderAccess}
+          isAdmin={isAdmin}
+          showAdminRequest={showAdminRequest}
+          showAdminPreview={showAdminPreview}
+          onOpenAdminArea={openAdminArea}
           unreadCount={notificationCount}
           onNotifications={() => setIsNotificationsOpen((current) => !current)}
           isNotificationsOpen={isNotificationsOpen}
           onMobileMenu={() => setIsMobileNavOpen(true)}
-          onOpenLeaderProfile={() => navigate('leaderProfile')}
+          onOpenLeaderArea={openLeaderArea}
           searchValue={searchValue}
           setSearchValue={setSearchValue}
           searchOpen={searchOpen}
@@ -2044,9 +2720,10 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
           authConfigured={authConfigured}
           developerMode={developerMode}
         />
-        {isNotificationsOpen && <NotificationPanel unreadCount={unreadCount} unreadClassUpdates={unreadClassUpdates} readAnnouncements={readAnnouncements} onOpenNotice={openNotice} onOpenClass={() => navigate('class')} onAllRead={markAllNotificationsRead} />}
+        {isNotificationsOpen && <NotificationPanel announcementList={campusAnnouncements} unreadCount={unreadCount} unreadClassUpdates={unreadClassUpdates} readAnnouncements={readAnnouncements} onOpenNotice={openNotice} onOpenClass={() => navigate('class')} onAllRead={markAllNotificationsRead} />}
         <main className="main-content" id="main-content">
           <div className="main-content-inner">
+            {portalContentState.mode === 'unavailable' && <aside className="portal-content-unavailable" role="status"><CircleAlert size={16} /><span>Shared campus content is unavailable. Check the Supabase connection and confirm the CampusTwin administrator-console migration is installed.</span></aside>}
             <div className={`page-transition${isPageTransitionSettled ? ' page-transition-settled' : ''}`} key={activePage === 'class' ? `${activePage}-${roleMode}` : activePage} onAnimationEnd={(event) => { if (event.target === event.currentTarget && event.animationName === 'page-arrive') setIsPageTransitionSettled(true); }}>{currentPage}</div>
           </div>
         </main>
@@ -2057,9 +2734,9 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
       {modal?.type === 'club' && !usesSharedCardExpansion && <ClubModal club={modal.item} joined={clubsJoined.has(modal.item.id)} onToggle={toggleClub} onClose={closeModal} showToast={showToast} />}
       {modal?.type === 'notice' && !usesSharedCardExpansion && <NoticeModal item={modal.item} onClose={closeModal} />}
       {modal?.type === 'feedback' && <FeedbackModal onClose={closeModal} showToast={showToast} />}
-      {modal?.type === 'post-event' && <PostClubEventModal onClose={closeModal} onPublish={publishClubEvent} />}
+      {modal?.type === 'post-event' && <PostClubEventModal onClose={closeModal} onPublish={publishClubEvent} leaderClubs={leaderClubs} />}
       {modal?.type === 'class-update' && <PostClassUpdateModal onClose={closeModal} onPublish={publishClassUpdate} />}
-      {!modal && activeEventNotice && <PostedEventPopup event={activeEventNotice} onDismiss={() => dismissEventNotice(activeEventNotice.id)} />}
+      {!modal && activeEventNotice && <PostedEventPopup event={activeEventNotice} onDismiss={dismissEventNotice} />}
 
       {toast && <div className={`toast-message${activeEventNotice ? ' toast-message-with-event' : ''}`} role="status"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
     </div>
