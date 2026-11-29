@@ -11,7 +11,7 @@ export const updateLogEntries = [
       'Added administrator review for Club Leader applications, active assignments, pending ownership invitations, and leader-event moderation.',
       'Added a private request queue for confirmed existing accounts; a confirmed full handoff transfers the single admin slot and removes the incumbent in one database transaction.',
       'Added server-side RLS, guarded review and handoff functions, shared sample-content storage, and an administrator audit log; profile metadata and browser storage cannot grant admin access.',
-      'Added a Developer Mode administrator-profile preview reachable from the sidebar, top bar, profile avatar, and global search; sample content/review edits stay in memory while real handoff, permissions, and Supabase writes remain disabled.',
+      'Added a Developer Mode administrator-profile preview in the role dropdown, profile avatar, and global search; sample content/review edits stay in memory while real handoff, permissions, and Supabase writes remain disabled.',
       'Audited motion for smoothness and accessibility: short transform/opacity-led interactions, no perpetual decorative loops, visible keyboard focus, and a global reduced-motion override.',
       'Documented the manual migration sequence and deferred first-admin bootstrap through trusted Supabase SQL; no account or credential was provisioned.'
     ],

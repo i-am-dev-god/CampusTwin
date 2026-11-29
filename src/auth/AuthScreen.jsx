@@ -223,7 +223,7 @@ export default function AuthScreen({ client, isPasswordRecovery = false, onPassw
                 <span className="auth-dev-icon"><Code2 size={16} /></span>
                 <span><strong id="auth-dev-title">Developer preview</strong><small>LOCAL ONLY · NO ACCOUNT REQUIRED</small></span>
               </div>
-              <p>Explore the student portal, Club leader application, and Administrator profile preview from the sidebar, top bar, profile avatar, or search. Admin-preview edits are session-only and use sample records; real handoffs and permissions stay locked. Developer Mode creates no Supabase account or session, and preview actions never reach the database. Other saved portal previews remain browser-local; “Start from start” returns to Dashboard.</p>
+              <p>Explore the student portal, Club leader application, and Administrator profile preview from the role dropdown, profile avatar, or search. Preview changes are temporary and use sample records; real admin access remains locked. Developer Mode creates no Supabase account or session, and preview actions never reach the database. Other saved portal previews remain browser-local; “Start from start” returns to Dashboard.</p>
               <div className="auth-dev-actions">
                 <button type="button" onClick={onStartDeveloperMode}>Start Developer Mode <ArrowRight size={15} /></button>
               </div>

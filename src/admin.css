@@ -103,6 +103,18 @@
 .admin-stat-card > strong { margin: 2px 0; color: #f0f5eb; font-family: 'Space Grotesk Variable', sans-serif; font-size: 25px; font-weight: 600; letter-spacing: -.7px; }
 .admin-stat-card > span:last-child { color: #78877d; font-size: 7px; }
 .admin-overview-grid { display: grid; grid-template-columns: minmax(280px, .85fr) minmax(0, 1.15fr); gap: 13px; }
+.admin-review-queue { padding: 14px 16px; border: 1px solid rgba(240, 194, 116, .16); border-radius: 13px; background: linear-gradient(105deg, rgba(111, 81, 38, .11), rgba(18, 28, 25, .8)); }
+.admin-review-queue .admin-panel-heading { margin-bottom: 10px; }
+.admin-review-total { min-width: 24px; height: 24px; display: grid; place-items: center; padding: 0 6px; border: 1px solid rgba(240, 194, 116, .2); border-radius: 8px; color: #f0d397; background: rgba(150, 107, 39, .14); font-size: 9px; font-weight: 800; }
+.admin-review-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 8px; }
+.admin-review-item { min-width: 0; display: flex; align-items: center; gap: 9px; padding: 9px 10px; border: 1px solid rgba(240, 194, 116, .12); border-radius: 9px; color: #e7e2d1; background: rgba(10, 16, 14, .36); cursor: pointer; text-align: left; transition: border-color .16s ease, background .16s ease, transform .16s ease; }
+.admin-review-item:hover { transform: translateY(-1px); border-color: rgba(240, 194, 116, .26); background: rgba(150, 107, 39, .1); }
+.admin-review-count { width: 25px; height: 25px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 8px; color: #f0d397; background: rgba(150, 107, 39, .2); font-size: 9px; font-weight: 850; }
+.admin-review-copy { min-width: 0; display: flex; flex: 1; flex-direction: column; gap: 3px; }
+.admin-review-copy strong { color: #eee8d7; font-size: 8px; font-weight: 750; }
+.admin-review-copy small { color: #a99f83; font-size: 7px; line-height: 1.4; }
+.admin-review-icon { flex: 0 0 auto; color: #dfbf7c; }
+.admin-review-arrow { flex: 0 0 auto; color: #8c826a; }
 .admin-panel { min-width: 0; padding: 17px; border: 1px solid var(--ops-line); border-radius: 13px; background: rgba(18, 28, 25, .88); }
 .admin-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; color: #85958a; }
 .admin-panel-heading > div { min-width: 0; }
@@ -186,6 +198,7 @@
 .admin-review-controls { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 10px; }
 .admin-review-controls > label { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .admin-review-controls > label > span { color: #94a195; font-size: 6px; font-weight: 850; letter-spacing: .8px; }
+.admin-review-controls .admin-field-help { color: #87958b; font-size: 7px; font-weight: 450; line-height: 1.45; }
 .admin-review-controls input, .admin-review-controls textarea { width: 100%; min-height: 34px; padding: 8px 9px; border: 1px solid rgba(226, 240, 224, .12); border-radius: 7px; outline: 0; color: #e4ece2; background: rgba(5, 12, 10, .45); font-size: 8px; }
 .admin-review-controls input:focus, .admin-review-controls textarea:focus { border-color: rgba(213, 250, 117, .39); box-shadow: 0 0 0 3px rgba(213, 250, 117, .06); }
 .admin-review-controls input::placeholder, .admin-review-controls textarea::placeholder { color: #6f7d74; }
