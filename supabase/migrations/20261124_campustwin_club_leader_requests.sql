@@ -16,7 +16,7 @@ create index if not exists campustwin_club_leader_requests_requester_created_idx
 
 alter table public.campustwin_club_leader_requests enable row level security;
 
-revoke all on table public.campustwin_club_leader_requests from anon, authenticated;
+revoke all on table public.campustwin_club_leader_requests from public, anon, authenticated;
 grant select on table public.campustwin_club_leader_requests to authenticated;
 grant insert (requester_id, club_id, club_name, leadership_role, verification_note)
   on table public.campustwin_club_leader_requests to authenticated;

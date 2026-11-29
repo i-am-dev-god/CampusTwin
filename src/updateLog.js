@@ -1,5 +1,37 @@
 export const updateLogEntries = [
   {
+    version: 14,
+    id: 'full-campus-administrator-console',
+    title: 'Full-campus administrator control room',
+    summary: 'Added a distinct, database-authorized operations console for shared campus content, leader permissions, audit review, and exclusive administrator handoff.',
+    reference: 'This update',
+    href: null,
+    changes: [
+      'Added administrator management for shared events, clubs, announcements, directory listings, deadlines, and class updates, with publish, draft, hide, and edit controls.',
+      'Added administrator review for Club Leader applications, active assignments, pending ownership invitations, and leader-event moderation.',
+      'Added a private request queue for confirmed existing accounts; a confirmed full handoff transfers the single admin slot and removes the incumbent in one database transaction.',
+      'Added server-side RLS, guarded review and handoff functions, shared sample-content storage, and an administrator audit log; profile metadata and browser storage cannot grant admin access.',
+      'Added a Developer Mode administrator-profile preview reachable from the sidebar, top bar, profile avatar, and global search; sample content/review edits stay in memory while real handoff, permissions, and Supabase writes remain disabled.',
+      'Audited motion for smoothness and accessibility: short transform/opacity-led interactions, no perpetual decorative loops, visible keyboard focus, and a global reduced-motion override.',
+      'Documented the manual migration sequence and deferred first-admin bootstrap through trusted Supabase SQL; no account or credential was provisioned.'
+    ],
+  },
+  {
+    version: 13,
+    id: 'verified-club-leader-access-and-transfers',
+    title: 'Verified Club leader access and ownership transfers',
+    summary: 'Separated applications from the private Club leader profile, added administrator-verified assignments, and enabled leader-initiated web transfers and shared event publishing.',
+    reference: 'This update',
+    href: null,
+    changes: [
+      'Unverified accounts use a limited application/status page; the Club leader profile stays hidden until an accepted request is linked to a verified assignment.',
+      'First-time allocation requires in-person administrator verification and trusted database provisioning; no administrator dashboard or browser-side role grant was added.',
+      'Verified leaders can publish shared events only for assigned clubs. Developer Mode no longer previews event posting as a leader permission.',
+      'Current leaders can invite an existing account to take ownership. The recipient must accept; until then the current leader keeps access, and later handoffs need no administrator action.',
+      'Added a later, additive Supabase migration with guarded assignment, transfer, and event-publishing operations, plus setup documentation.',
+    ],
+  },
+  {
     version: 12,
     id: 'club-leader-sitewide-discoverability',
     title: 'Club leader profile in search and Developer Mode',
