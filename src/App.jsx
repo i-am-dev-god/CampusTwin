@@ -413,17 +413,18 @@ function SidebarPlan({ event, joinedClubs, registeredCount, navigate, onOpenEven
 function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, isOpen, onClose, onFeedback, eventList, clubList = defaultClubs, registeredEvents, clubsJoined, roleMode, onRoleChange, onOpenEvent, onOpenClub, profileName, profileEmail, profileRoleLabel, profileInitials, onSignOut, developerMode, onRestartPreview, hasVerifiedLeaderAccess, isAdmin = false, showAdminRequest = false, showAdminPreview = false, pendingAdminRequestCount = 0 }) {
   const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
   const roleSwitcherRef = useRef(null);
-  const CurrentRoleIcon = roleMode === 'class-representative' ? ShieldCheck : GraduationCap;
-  const currentRoleLabel = roleMode === 'class-representative' ? 'Class representative' : 'Student';
+  const isAdminPreviewActive = showAdminPreview && activePage === 'adminConsole';
+  const CurrentRoleIcon = roleMode === 'class-representative' || isAdminPreviewActive ? ShieldCheck : GraduationCap;
+  const currentRoleLabel = isAdminPreviewActive ? 'Admin preview' : roleMode === 'class-representative' ? 'Class representative' : 'Student';
   const sidebarNavSections = [
     ...navSections.map((section) => section.label === 'CAMPUS LIFE' && hasVerifiedLeaderAccess
-      ? { ...section, items: [...section.items, { id: 'leaderProfile', label: 'Club leader profile', icon: ShieldCheck }] }
+      ? { ...section, items: [...section.items, { id: 'leaderProfile', label: 'Club Leader profile', icon: ShieldCheck }] }
       : section),
-    ...(isAdmin || showAdminRequest || showAdminPreview ? [{
-      label: showAdminPreview ? 'DEVELOPER PREVIEWS' : 'ACCESS & SECURITY',
+    ...(isAdmin || showAdminRequest ? [{
+      label: 'ACCESS & SECURITY',
       items: [{
-        id: isAdmin || showAdminPreview ? 'adminConsole' : 'adminRequest',
-        label: isAdmin ? 'Administrator console' : showAdminPreview ? 'Admin profile preview' : 'Request admin access',
+        id: isAdmin ? 'adminConsole' : 'adminRequest',
+        label: isAdmin ? 'Administrator console' : 'Request admin access',
         icon: ShieldCheck,
       }],
     }] : []),
@@ -481,7 +482,15 @@ function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, is
                 <span className="role-menu-option-copy"><strong>Class representative</strong><small>Post and manage class updates</small></span>
                 {roleMode === 'class-representative' && <Check size={15} className="role-menu-option-check" />}
               </button>
-              <p className="role-menu-note">Preview role only · this does not verify leadership or grant permissions.</p>
+              {showAdminPreview && <>
+                <p className="role-menu-label role-menu-tool-label">DEVELOPER TOOLS</p>
+                <button className={`role-menu-option role-menu-option-admin${isAdminPreviewActive ? ' role-menu-option-active' : ''}`} role="menuitem" onClick={() => { setIsRoleMenuOpen(false); onClose(); navigate('adminConsole'); }}>
+                  <span className="role-menu-option-icon"><ShieldCheck size={16} /></span>
+                  <span className="role-menu-option-copy"><strong>Administrator profile preview</strong><small>Sample controls · no real access</small></span>
+                  <span className="role-menu-tool-badge">PREVIEW</span>
+                </button>
+              </>}
+              <p className="role-menu-note">These are local previews only. They do not grant account permissions.</p>
             </div>
           )}
         </div>
@@ -585,7 +594,7 @@ function UpdateLogPage() {
   );
 }
 
-function Topbar({ activePage, roleMode, profileRole, hasVerifiedLeaderAccess, isAdmin = false, showAdminRequest = false, showAdminPreview = false, onOpenAdminArea, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, onOpenLeaderArea, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
+function Topbar({ activePage, roleMode, profileRole, hasVerifiedLeaderAccess, isAdmin = false, showAdminRequest = false, onOpenAdminArea, unreadCount, onNotifications, isNotificationsOpen, onMobileMenu, onOpenLeaderArea, searchValue, setSearchValue, searchOpen, setSearchOpen, searchResults, onSearchResult, searchRef, userName, userInitials, authConfigured, developerMode }) {
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -616,7 +625,7 @@ function Topbar({ activePage, roleMode, profileRole, hasVerifiedLeaderAccess, is
             ref={inputRef}
             type="search"
             value={searchValue}
-            placeholder="Search clubs, events, leader profile, services..."
+            placeholder={developerMode ? 'Search clubs, events, or administrator preview...' : 'Search clubs, events, leader profile, services...'}
             aria-label="Search campus"
             onChange={(event) => { setSearchValue(event.target.value); setSearchOpen(true); }}
             onFocus={() => setSearchOpen(true)}
@@ -640,20 +649,20 @@ function Topbar({ activePage, roleMode, profileRole, hasVerifiedLeaderAccess, is
                 <ArrowUpRight size={14} />
               </button>
             )) : <div className="search-empty">No results found. Try a club, event, service, notice, or leader verification.</div>}
-            <div className="search-footer">Search campus content, leader applications, and verified profiles.</div>
+            <div className="search-footer">{developerMode ? 'Search campus content or the local Administrator profile preview.' : 'Search campus content, Club Leader applications, and verified profiles.'}</div>
           </div>
         )}
       </div>
 
       <div className="topbar-actions">
-        {(isAdmin || showAdminRequest || showAdminPreview) && <button className="topbar-admin-link" type="button" onClick={onOpenAdminArea}><ShieldCheck size={15} />{isAdmin ? 'Admin console' : showAdminPreview ? 'Admin preview' : 'Admin access'}</button>}
+        {(isAdmin || showAdminRequest) && <button className="topbar-admin-link" type="button" onClick={onOpenAdminArea}><ShieldCheck size={15} />{isAdmin ? 'Admin console' : 'Admin access'}</button>}
         <div className="notification-wrap">
           <button className={`icon-button notification-button${isNotificationsOpen ? ' icon-button-selected' : ''}`} onClick={onNotifications} aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`}>
             <Bell size={18} />
             {unreadCount > 0 && <span className="notification-dot" />}
           </button>
         </div>
-        <button className="avatar avatar-topbar" type="button" onClick={developerMode ? onOpenAdminArea : onOpenLeaderArea} title={developerMode ? 'Open the local administrator profile preview' : hasVerifiedLeaderAccess ? 'Open your verified club leader profile' : 'Request club leader access'} aria-label={developerMode ? 'Open administrator profile preview' : hasVerifiedLeaderAccess ? 'Open club leader profile' : 'Open club leader application'}>{userInitials}</button>
+        <button className="avatar avatar-topbar" type="button" onClick={developerMode ? onOpenAdminArea : onOpenLeaderArea} title={developerMode ? 'Open the local administrator profile preview' : hasVerifiedLeaderAccess ? 'Open your verified Club Leader profile' : 'Request Club Leader access'} aria-label={developerMode ? 'Open administrator profile preview' : hasVerifiedLeaderAccess ? 'Open Club Leader profile' : 'Open Club Leader application'}>{userInitials}</button>
       </div>
     </header>
   );
@@ -2090,7 +2099,7 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
     const adminPreviewResult = developerMode ? {
       id: 'admin-profile-preview',
       title: 'Administrator profile preview',
-      detail: 'Explore sample campus-content, Club Leader review, moderation, and audit screens. Local-only; real permissions and handoff stay locked.',
+      detail: 'Explore sample campus content, Club Leader review, moderation, and change history. Local-only; real permissions and admin transfer stay locked.',
       type: 'adminPreview',
       typeLabel: 'Admin preview · no permissions',
       icon: 'ShieldCheck',
@@ -2682,7 +2691,7 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
         onOpenClub={openClub}
         profileName={displayName}
         profileEmail={developerMode ? 'Developer mode · local only' : user?.email || 'Local demo · not signed in'}
-        profileRoleLabel={developerMode ? 'Admin profile preview · no real permissions' : isAdmin ? 'CampusTwin administrator' : hasVerifiedLeaderAccess ? 'Verified club leader' : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader · self-reported' : 'Student account'}
+        profileRoleLabel={developerMode ? 'Developer Mode · local only' : isAdmin ? 'CampusTwin administrator' : hasVerifiedLeaderAccess ? 'Verified club leader' : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader · self-reported' : 'Student account'}
         profileInitials={userInitials}
         onSignOut={developerMode ? onExitDeveloperMode : authConfigured ? signOut : undefined}
         developerMode={developerMode}
@@ -2701,7 +2710,6 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
           hasVerifiedLeaderAccess={hasVerifiedLeaderAccess}
           isAdmin={isAdmin}
           showAdminRequest={showAdminRequest}
-          showAdminPreview={showAdminPreview}
           onOpenAdminArea={openAdminArea}
           unreadCount={notificationCount}
           onNotifications={() => setIsNotificationsOpen((current) => !current)}

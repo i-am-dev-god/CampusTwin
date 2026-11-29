@@ -63,13 +63,13 @@ export default function AdminAccessRequestPage({
 
       <div className="admin-access-grid">
         <section className="admin-access-form-panel">
-          <div className="admin-access-panel-heading"><span><ArrowLeftRight size={17} /></span><div><small>SOLE ADMINISTRATOR / FULL HANDOFF</small><h2>Join the review queue</h2></div></div>
+          <div className="admin-access-panel-heading"><span><ArrowLeftRight size={17} /></span><div><small>ONE ADMIN ACCOUNT / ACCESS TRANSFER</small><h2>Join the review queue</h2></div></div>
           <p>Share why you need CampusTwin administrator control. If your request is accepted, control transfers to your account and the current administrator immediately loses access.</p>
           <form onSubmit={submit}>
             <label className="admin-access-field"><span>YOUR ACCOUNT</span><input value={user?.email || 'Local preview · no account'} readOnly aria-readonly="true" /></label>
             <label className="admin-access-field"><span>REASON FOR REQUEST <small>OPTIONAL</small></span><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={5} maxLength={1000} placeholder="Briefly describe your role and why you need to manage campus content and access." /></label>
             <small className="admin-access-counter">{note.length}/1000</small>
-            <label className="admin-access-confirm"><input type="checkbox" checked={understandsHandoff} onChange={(event) => setUnderstandsHandoff(event.target.checked)} /><span>I understand an accepted request is a <strong>full, exclusive handoff</strong>, not a second admin account.</span></label>
+            <label className="admin-access-confirm"><input type="checkbox" checked={understandsHandoff} onChange={(event) => setUnderstandsHandoff(event.target.checked)} /><span>I understand an accepted request transfers the <strong>only admin account</strong> to me, rather than adding a second admin.</span></label>
             {feedback && <p className={`admin-access-feedback admin-access-feedback-${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.type === 'success' ? <CheckCircle2 size={15} /> : <Info size={15} />}{feedback.text}</p>}
             <button type="submit" className="admin-access-submit" disabled={!user?.id || !isSecureReady || isSubmitting || isLoading || Boolean(pendingRequest) || !understandsHandoff}>{isSubmitting ? 'Submitting…' : pendingRequest ? 'Request already queued' : 'Submit access request'}<ArrowRight size={16} /></button>
             {!isSecureReady && user?.id && !loadError && <small className="admin-access-form-help">Checking secure request storage…</small>}
@@ -80,7 +80,7 @@ export default function AdminAccessRequestPage({
           <small>HOW IT WORKS</small>
           <article><span>01</span><div><strong>Submit from your existing account</strong><p>Requests require a signed-in, confirmed CampusTwin email.</p></div></article>
           <article><span>02</span><div><strong>Current admin reviews the queue</strong><p>Your request and note are visible only to you and the active administrator.</p></div></article>
-          <article><span>03</span><div><strong>Confirm the full handoff</strong><p>Approval moves the single administrator slot to you; the prior admin is removed in the same database transaction.</p></div></article>
+          <article><span>03</span><div><strong>Understand the transfer</strong><p>If accepted, you become the only admin and the current admin loses access immediately.</p></div></article>
           <div className="admin-access-security-note"><LockKeyhole size={15} /><span>Requests alone never grant permissions. The database is the authority; browser metadata and local storage cannot assign admin access.</span></div>
         </aside>
       </div>

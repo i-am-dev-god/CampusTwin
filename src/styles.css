@@ -64,6 +64,10 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .role-menu-option-copy strong { font-size: 10px; font-weight: 600; }
 .role-menu-option-copy small { color: #a5b1a1; font-size: 8px; line-height: 1.4; }
 .role-menu-option-check { flex: 0 0 auto; color: #d4e4b9; }
+.role-menu-tool-label { margin-top: 7px; padding-top: 8px; border-top: 1px solid rgba(225, 236, 216, .1); }
+.role-menu-option-admin .role-menu-option-icon { color: #e2d49c; background: rgba(213, 192, 124, .12); }
+.role-menu-option-admin.role-menu-option-active { background: rgba(213, 192, 124, .1); }
+.role-menu-tool-badge { flex: 0 0 auto; color: #cdbb7b; font-size: 6px; font-weight: 850; letter-spacing: .65px; }
 .role-menu-note { margin: 7px 6px 2px; padding-top: 7px; border-top: 1px solid rgba(225, 236, 216, .1); color: #98a596; font-size: 8px; line-height: 1.5; }
 @keyframes role-menu-arrive { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .side-nav { display: flex; flex-direction: column; gap: 26px; }

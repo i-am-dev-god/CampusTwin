@@ -40,16 +40,16 @@ import {
 } from './adminContent.js';
 
 const adminNavigation = [
-  { id: 'overview', label: 'Command center', icon: LayoutDashboard },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'event', label: 'Events', icon: CalendarDays },
   { id: 'club', label: 'Clubs', icon: UsersRound },
   { id: 'announcement', label: 'Announcements', icon: Megaphone },
   { id: 'directory', label: 'Directory', icon: ContactRound },
-  { id: 'deadline', label: 'Class deadlines', icon: BookOpen },
+  { id: 'deadline', label: 'Deadlines', icon: BookOpen },
   { id: 'class_update', label: 'Class updates', icon: Bell },
-  { id: 'leader-access', label: 'Club leader access', icon: BadgeCheck },
-  { id: 'admin-handoff', label: 'Admin handoff', icon: ArrowLeftRight },
-  { id: 'audit', label: 'Audit log', icon: Activity },
+  { id: 'leader-access', label: 'Club Leaders', icon: BadgeCheck },
+  { id: 'admin-handoff', label: 'Admin access requests', icon: ArrowLeftRight },
+  { id: 'audit', label: 'Change history', icon: Activity },
 ];
 
 function getAdminDisplayName(user) {
@@ -112,36 +112,45 @@ function AdminBadge({ status, label }) {
 
 function Overview({ stats, recentActivity, onNavigate, isPreview = false }) {
   const tiles = [
-    { label: 'Published content', value: stats.publishedContent, icon: FilePlus2, note: 'Across portal sections' },
-    { label: 'Leader applications', value: stats.pendingLeaderRequests, icon: BadgeCheck, note: 'Waiting for review' },
-    { label: 'Verified assignments', value: stats.activeAssignments, icon: UsersRound, note: 'Currently active' },
-    { label: 'Access handoffs', value: stats.pendingAdminRequests, icon: ArrowLeftRight, note: 'Admin requests queued' },
+    { label: 'Live campus items', value: stats.publishedContent, icon: FilePlus2, note: 'Visible to students' },
+    { label: 'Club Leader applications', value: stats.pendingLeaderRequests, icon: BadgeCheck, note: 'Waiting for review' },
+    { label: 'Clubs with active leaders', value: stats.activeAssignments, icon: UsersRound, note: 'Verified Club Leader access' },
+    { label: 'Admin access requests', value: stats.pendingAdminRequests, icon: ArrowLeftRight, note: 'Waiting for review' },
   ];
+  const reviewQueue = [
+    { id: 'leader-access', label: 'Club Leader applications', count: stats.pendingLeaderRequests, detail: 'Confirm first-time verification in person before assigning access.', icon: BadgeCheck },
+    { id: 'admin-handoff', label: 'Admin access requests', count: stats.pendingAdminRequests, detail: 'Each accepted request transfers the one administrator account.', icon: ArrowLeftRight },
+  ].filter((item) => item.count > 0);
+
   return (
     <div className="admin-view-stack">
       <section className="admin-welcome-card">
-        <div><small>{isPreview ? 'DEVELOPER MODE / LOCAL ADMIN PREVIEW' : 'ADMINISTRATOR / CAMPUS OPERATIONS'}</small><h2>{isPreview ? 'Administrator preview' : 'Control center'}</h2><p>{isPreview ? 'Explore the admin workspace with sample records. Preview edits stay in memory and do not change accounts, permissions, or shared campus data.' : 'Manage published campus information and access workflows from one protected workspace.'}</p></div>
+        <div><small>{isPreview ? 'DEVELOPER PREVIEW / SAMPLE DATA' : 'CAMPUS ADMINISTRATION'}</small><h2>{isPreview ? 'Administrator profile preview' : 'Campus overview'}</h2><p>{isPreview ? 'Try the admin tools with sample records. Changes are temporary and never affect real accounts or campus data.' : 'See what needs your attention, check recent changes, and manage information students see.'}</p></div>
         <span className="admin-welcome-mark"><ShieldCheck size={25} /></span>
       </section>
-      <section className="admin-stat-grid" aria-label="Campus operations summary">
+      <section className="admin-stat-grid" aria-label="Campus overview">
         {tiles.map(({ label, value, icon: Icon, note }) => <article className="admin-stat-card" key={label}><span className="admin-stat-icon"><Icon size={18} /></span><small>{label}</small><strong>{value}</strong><span>{note}</span></article>)}
       </section>
+      {reviewQueue.length > 0 && <section className="admin-review-queue" aria-labelledby="admin-review-queue-title">
+        <div className="admin-panel-heading"><div><small>ITEMS NEEDING ATTENTION</small><h3 id="admin-review-queue-title">Needs your review</h3></div><span className="admin-review-total">{reviewQueue.reduce((total, item) => total + item.count, 0)}</span></div>
+        <div className="admin-review-items">{reviewQueue.map(({ id, label, count, detail, icon: Icon }) => <button type="button" className="admin-review-item" key={id} onClick={() => onNavigate(id)} aria-label={`Review ${count} ${label.toLowerCase()}`}><span className="admin-review-count">{count}</span><span className="admin-review-copy"><strong>{label}</strong><small>{detail}</small></span><Icon size={16} className="admin-review-icon" /><ArrowRight size={14} className="admin-review-arrow" /></button>)}</div>
+      </section>}
       <div className="admin-overview-grid">
         <section className="admin-panel admin-quick-actions">
-          <div className="admin-panel-heading"><div><small>QUICK ACTIONS</small><h3>Manage the campus</h3></div><Settings2 size={17} /></div>
+          <div className="admin-panel-heading"><div><small>SHORTCUTS</small><h3>Common tasks</h3></div><Settings2 size={17} /></div>
           <div className="admin-quick-grid">
             {[
-              ['event', 'Create event', CalendarDays], ['club', 'Add a club', UsersRound],
-              ['announcement', 'Publish notice', Megaphone], ['leader-access', 'Review access', BadgeCheck],
+              ['event', 'New event', CalendarDays], ['club', 'New club', UsersRound],
+              ['announcement', 'New announcement', Megaphone], ['leader-access', 'Review Club Leaders', BadgeCheck],
             ].map(([id, label, Icon]) => <button type="button" className="admin-quick-action" key={id} onClick={() => onNavigate(id)}><Icon size={17} /><span>{label}</span><ArrowRight size={14} /></button>)}
           </div>
         </section>
         <section className="admin-panel admin-audit-preview">
-          <div className="admin-panel-heading"><div><small>RECENT ACTIVITY</small><h3>Audit trail</h3></div><button type="button" onClick={() => onNavigate('audit')}>Open log <ArrowRight size={14} /></button></div>
-          {recentActivity.length ? <div className="admin-activity-list">{recentActivity.slice(0, 5).map((item) => <article className="admin-activity-row" key={item.id}><span className="admin-activity-icon"><Activity size={14} /></span><div><strong>{item.action.replaceAll('_', ' ')}</strong><small>{item.resource_type} · {item.actor_email || item.actor_user_id?.slice(0, 8) || 'Admin'}</small></div><time>{formatDate(item.created_at)}</time></article>)}</div> : <p className="admin-empty-state">No administrator actions recorded yet.</p>}
+          <div className="admin-panel-heading"><div><small>LATEST UPDATES</small><h3>Recent changes</h3></div><button type="button" onClick={() => onNavigate('audit')}>All changes <ArrowRight size={14} /></button></div>
+          {recentActivity.length ? <div className="admin-activity-list">{recentActivity.slice(0, 5).map((item) => <article className="admin-activity-row" key={item.id}><span className="admin-activity-icon"><Activity size={14} /></span><div><strong>{(item.action || 'change').replaceAll('_', ' ')}</strong><small>{(item.resource_type || 'campus item').replaceAll('_', ' ')} · {item.actor_email || item.actor_user_id?.slice(0, 8) || 'Administrator'}</small></div><time>{formatDate(item.created_at)}</time></article>)}</div> : <p className="admin-empty-state">No changes have been recorded yet.</p>}
         </section>
       </div>
-      <aside className="admin-security-callout"><LockKeyhole size={16} /><p>{isPreview ? <><strong>Local preview only.</strong> This simulated profile grants no permissions, calls no admin RPCs, and saves no admin preview data to storage. Leaving Developer Mode clears its in-memory edits.</> : <><strong>Secure by design.</strong> This console is shown only for an account with an active server-side administrator record. Signup labels and browser storage do not grant administrative access.</>}</p></aside>
+      <aside className="admin-security-callout"><LockKeyhole size={16} /><p>{isPreview ? <><strong>Sample data only.</strong> Preview edits stay in memory for this visit. They do not change account access or shared campus content.</> : <><strong>Database-verified access.</strong> The database decides who can administer CampusTwin; profile labels and browser storage cannot grant access.</>}</p></aside>
     </div>
   );
 }
@@ -239,7 +248,7 @@ function ContentManager({ type, baseContent, records, onSaveContent, isPreview =
 
   return (
     <div className="admin-view-stack">
-      <section className="admin-section-header"><div><small>CONTENT GOVERNANCE / {section.label.toUpperCase()}</small><h2>{section.label}</h2><p>Create, edit, publish, draft, or hide items shown across the student portal.</p></div><button type="button" className="admin-primary-button" onClick={beginCreate}><Plus size={16} />New {section.singular}</button></section>
+      <section className="admin-section-header"><div><small>CAMPUS CONTENT / {section.label.toUpperCase()}</small><h2>{section.label}</h2><p>Add or edit campus information. Draft or hidden items stay off the student portal.</p></div><button type="button" className="admin-primary-button" onClick={beginCreate}><Plus size={16} />New {section.singular}</button></section>
       <section className="admin-content-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${section.label.toLowerCase()}`} /></label><label className="admin-filter"><Filter size={14} /><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">All statuses</option><option value="published">Live</option><option value="draft">Draft</option><option value="hidden">Hidden</option></select></label><span>{visibleRows.length} items</span></section>
       {listError && <p className="admin-inline-error" role="alert"><CircleAlert size={15} />{listError}</p>}
       <section className="admin-content-list" aria-label={`${section.label} content`}>
@@ -287,7 +296,7 @@ function LeaderRequestCard({ request, userSummary, clubs, onReview }) {
   const review = async (decision) => {
     if (busy) return;
     if (decision === 'accept' && (!physicalConfirmed || !verifiedClubId.trim())) {
-      setError('Confirm the in-person verification and choose the canonical club ID before assigning access.');
+      setError('Confirm you met the applicant in person and enter a club ID before assigning access.');
       return;
     }
     setBusy(true);
@@ -303,7 +312,7 @@ function LeaderRequestCard({ request, userSummary, clubs, onReview }) {
       <div className="admin-request-card-head"><div><small>CLUB LEADER APPLICATION · {request.leadership_role === 'core-team' ? 'CORE TEAM' : 'LEADER'}</small><h3>{request.club_name}</h3><span>Applicant · {requesterLabel}{userSummary?.email && userSummary.display_name ? ` · ${userSummary.email}` : ''}</span></div><AdminBadge status={request.status} label={request.status === 'approved' ? 'Accepted' : undefined} /></div>
       <div className="admin-request-context"><p><strong>Applicant note:</strong> {request.verification_note || 'No note provided.'}</p><small>Submitted {formatDate(request.created_at)} · request ID {request.id}</small></div>
       {isPending ? <div className="admin-review-controls">
-        <label><span>CANONICAL CLUB ID</span><input value={verifiedClubId} onChange={(event) => setVerifiedClubId(event.target.value)} placeholder="e.g. first-principles" maxLength={80} /></label>
+        <label><span>CLUB ID</span><input value={verifiedClubId} onChange={(event) => setVerifiedClubId(event.target.value)} placeholder="e.g. first-principles" list={`leader-club-options-${request.id}`} aria-describedby={`leader-club-help-${request.id}`} maxLength={80} /><datalist id={`leader-club-options-${request.id}`}>{clubs.filter((club) => club.id !== 'new-club').map((club) => <option key={club.id} value={club.id}>{club.name}</option>)}</datalist><small id={`leader-club-help-${request.id}`} className="admin-field-help">Choose a listed club ID, or add a new club under Campus content first.</small></label>
         <label className="admin-message-field"><span>MESSAGE TO APPLICANT</span><textarea value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Meeting details, next steps, or review outcome" maxLength={1000} rows={3} /></label>
         <label className="admin-confirm-check"><input type="checkbox" checked={physicalConfirmed} onChange={(event) => setPhysicalConfirmed(event.target.checked)} /><span>I verified this applicant in person and approve the first allocation.</span></label>
         {error && <p className="admin-inline-error" role="alert"><CircleAlert size={15} />{error}</p>}
@@ -320,19 +329,19 @@ function LeaderAccessView({ requests, assignments, transfers, leaderEvents, user
     ['applications', `Applications (${requests.filter((item) => ['pending', 'approved'].includes(item.status)).length})`],
     ['assignments', `Assignments (${assignments.filter((item) => item.is_active).length})`],
     ['transfers', `Transfers (${transfers.filter((item) => item.status === 'pending').length})`],
-    ['events', `Leader events (${leaderEvents.length})`],
+    ['events', `Club events (${leaderEvents.length})`],
   ];
   const filteredRequests = requests.filter((request) => ['pending', 'approved'].includes(request.status) && `${request.club_name} ${request.requester_id} ${userSummaries[request.requester_id]?.email || ''}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
     <div className="admin-view-stack">
-      <section className="admin-section-header"><div><small>ACCESS GOVERNANCE / CLUB LEADERS</small><h2>Leader access</h2><p>Review first-time applications, verify ownership in person, and oversee active handoffs.</p></div></section>
+      <section className="admin-section-header"><div><small>ACCESS / CLUB LEADERS</small><h2>Club Leader management</h2><p>Review applications, confirm first-time checks made in person, manage access transfers, and moderate club events.</p></div></section>
       <div className="admin-tabs" role="tablist" aria-label="Leader access views">{requestTabs.map(([id, label]) => <button type="button" role="tab" aria-selected={activeTab === id} className={activeTab === id ? 'admin-tab-active' : ''} key={id} onClick={() => setActiveTab(id)}>{label}</button>)}</div>
       {(activeTab === 'applications' || activeTab === 'assignments') && <label className="admin-search admin-access-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by club or applicant" /></label>}
       {activeTab === 'applications' && <div className="admin-request-list">{filteredRequests.map((request) => <LeaderRequestCard key={request.id} request={request} userSummary={userSummaries[request.requester_id]} clubs={clubs} onReview={onReview} />)}{!filteredRequests.length && <div className="admin-empty-state">No leader applications need review.</div>}</div>}
       {activeTab === 'assignments' && <div className="admin-governance-list">{assignments.filter((item) => `${item.club_name} ${item.leader_user_id} ${userSummaries[item.leader_user_id]?.email || ''}`.toLowerCase().includes(search.trim().toLowerCase())).map((assignment) => <article className="admin-governance-row" key={assignment.club_id}><span className="admin-governance-icon"><UsersRound size={17} /></span><div><strong>{assignment.club_name}</strong><small>{userSummaries[assignment.leader_user_id]?.display_name || assignment.leader_user_id}{userSummaries[assignment.leader_user_id]?.email ? ` · ${userSummaries[assignment.leader_user_id].email}` : ''}</small><small>Verified {formatDate(assignment.first_verified_at)} · {assignment.club_id}</small></div><AdminBadge status={assignment.is_active ? 'accepted' : 'hidden'} />{assignment.is_active && <button className="admin-danger-button" type="button" onClick={() => onRevokeAssignment(assignment.club_id)}>Revoke access</button>}</article>)}{!assignments.length && <div className="admin-empty-state">No verified leader assignments.</div>}</div>}
-      {activeTab === 'transfers' && <div className="admin-governance-list">{transfers.map((transfer) => <article className="admin-governance-row" key={transfer.id}><span className="admin-governance-icon"><ArrowLeftRight size={17} /></span><div><strong>{transfer.club_name}</strong><small>{userSummaries[transfer.from_user_id]?.email || transfer.from_user_id} → {userSummaries[transfer.to_user_id]?.email || transfer.to_user_id}</small><small>{formatDate(transfer.created_at)}</small></div><AdminBadge status={transfer.status} />{transfer.status === 'pending' && <button type="button" className="admin-quiet-button" onClick={() => onCancelTransfer(transfer.id)}>Cancel handoff</button>}</article>)}{!transfers.length && <div className="admin-empty-state">No ownership transfers are recorded.</div>}</div>}
-      {activeTab === 'events' && <div className="admin-governance-list">{leaderEvents.map((event) => <article className="admin-governance-row" key={event.id}><span className="admin-governance-icon"><CalendarDays size={17} /></span><div><strong>{event.title}</strong><small>{event.club_name} · {event.venue} · ends {formatDate(event.ends_at)}</small><small>Posted by {userSummaries[event.created_by]?.email || event.created_by}</small></div><AdminBadge status={event.is_published === false ? 'hidden' : 'published'} /><button type="button" className="admin-quiet-button" onClick={() => onModerateEvent(event.id, event.is_published === false)}>{event.is_published === false ? 'Republish' : 'Hide event'}</button></article>)}{!leaderEvents.length && <div className="admin-empty-state">No club-leader events are available to moderate.</div>}</div>}
+      {activeTab === 'transfers' && <div className="admin-governance-list">{transfers.map((transfer) => <article className="admin-governance-row" key={transfer.id}><span className="admin-governance-icon"><ArrowLeftRight size={17} /></span><div><strong>{transfer.club_name}</strong><small>{userSummaries[transfer.from_user_id]?.email || transfer.from_user_id} → {userSummaries[transfer.to_user_id]?.email || transfer.to_user_id}</small><small>{formatDate(transfer.created_at)}</small></div><AdminBadge status={transfer.status} />{transfer.status === 'pending' && <button type="button" className="admin-quiet-button" onClick={() => onCancelTransfer(transfer.id)}>Cancel transfer</button>}</article>)}{!transfers.length && <div className="admin-empty-state">No ownership transfers are recorded.</div>}</div>}
+      {activeTab === 'events' && <div className="admin-governance-list">{leaderEvents.map((event) => <article className="admin-governance-row" key={event.id}><span className="admin-governance-icon"><CalendarDays size={17} /></span><div><strong>{event.title}</strong><small>{event.club_name} · {event.venue} · ends {formatDate(event.ends_at)}</small><small>Posted by {userSummaries[event.created_by]?.email || event.created_by}</small></div><AdminBadge status={event.is_published === false ? 'hidden' : 'published'} /><button type="button" className="admin-quiet-button" onClick={() => onModerateEvent(event.id, event.is_published === false)}>{event.is_published === false ? 'Republish' : 'Hide event'}</button></article>)}{!leaderEvents.length && <div className="admin-empty-state">No Club Leader events need review.</div>}</div>}
     </div>
   );
 }
@@ -348,23 +357,23 @@ function AdminHandoffView({ requests, userSummaries, onHandoff, isPreview = fals
     setError('');
     const result = await onHandoff(confirmation.id, `Full administrator control transferred to ${userSummaries[confirmation.requester_id]?.email || 'the approved account'}.`);
     setBusy(false);
-    if (result?.error) setError(result.error.message || 'The handoff could not be completed.');
+    if (result?.error) setError(result.error.message || 'Admin access could not be transferred.');
     else setConfirmation(null);
   };
 
   return (
     <div className="admin-view-stack">
-      <section className="admin-section-header"><div><small>ADMINISTRATOR SUCCESSION / FULL HANDOFF</small><h2>Transfer administrator control</h2><p>{isPreview ? 'Review a sample access request. This real-world permission change is disabled in Developer Mode.' : 'Choose an existing account that requested administrator access. Accepting transfers control and removes your active administrator access.'}</p></div></section>
-      <aside className={`admin-security-callout admin-handoff-warning${isPreview ? ' admin-preview-handoff-note' : ''}`}><ArrowDownLeft size={16} /><p>{isPreview ? <><strong>Preview-only workflow.</strong> No account or administrator assignment can be transferred from Developer Mode.</> : <><strong>Full handoff.</strong> This cannot be reversed from your current account. The receiving account becomes the active administrator; you must request access again to regain control.</>}</p></aside>
+      <section className="admin-section-header"><div><small>ADMIN ACCESS / REQUESTS</small><h2>Admin access requests</h2><p>{isPreview ? 'Review a sample request. A real admin transfer is disabled in Developer Mode.' : 'Accepting a request transfers the only administrator account. Your access ends immediately.'}</p></div></section>
+      <aside className={`admin-security-callout admin-handoff-warning${isPreview ? ' admin-preview-handoff-note' : ''}`}><ArrowDownLeft size={16} /><p>{isPreview ? <><strong>Sample only.</strong> No account or permission can be transferred from this preview.</> : <><strong>Before you transfer:</strong> The other account becomes the only administrator, and you lose access at once. You would need to submit a new request to regain it.</>}</p></aside>
       {error && <p className="admin-inline-error" role="alert"><CircleAlert size={15} />{error}</p>}
-      <div className="admin-request-list">{pending.map((request) => <article className="admin-request-card admin-handoff-card" key={request.id}><div className="admin-request-card-head"><div><small>QUEUED ADMIN ACCESS REQUEST</small><h3>{userSummaries[request.requester_id]?.display_name || userSummaries[request.requester_id]?.email || request.requester_id}</h3><span>{userSummaries[request.requester_id]?.email || request.requester_id}</span></div><AdminBadge status={request.status} /></div><div className="admin-request-context"><p>{request.request_note || 'No reason supplied.'}</p><small>Submitted {formatDate(request.created_at)}</small></div><button type="button" className="admin-danger-button" disabled={isPreview} onClick={() => { setConfirmation(request); setError(''); }}>{isPreview ? 'Unavailable in local preview' : 'Transfer control to this account'} <ArrowLeftRight size={15} /></button></article>)}{!pending.length && <div className="admin-empty-state">No administrator access requests are waiting in the queue.</div>}</div>
-      {confirmation && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target && !busy) setConfirmation(null); }}><section className="admin-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-handoff-confirm-title"><span className="admin-confirm-icon admin-confirm-icon-danger"><LockKeyhole size={22} /></span><small>IRREVERSIBLE CONTROL TRANSFER</small><h3 id="admin-handoff-confirm-title">Transfer control now?</h3><p><strong>{userSummaries[confirmation.requester_id]?.email || confirmation.requester_id}</strong> will become the active administrator. Your account will lose access as soon as the transfer succeeds.</p><div><button type="button" className="admin-secondary-button" onClick={() => setConfirmation(null)} disabled={busy}>Keep control</button><button type="button" className="admin-danger-button" onClick={performHandoff} disabled={busy}>{busy ? 'Transferring…' : 'Confirm full handoff'}</button></div></section></div>}
+      <div className="admin-request-list">{pending.map((request) => <article className="admin-request-card admin-handoff-card" key={request.id}><div className="admin-request-card-head"><div><small>ADMIN ACCESS REQUEST</small><h3>{userSummaries[request.requester_id]?.display_name || userSummaries[request.requester_id]?.email || request.requester_id}</h3><span>{userSummaries[request.requester_id]?.email || request.requester_id}</span></div><AdminBadge status={request.status} /></div><div className="admin-request-context"><p>{request.request_note || 'No reason supplied.'}</p><small>Submitted {formatDate(request.created_at)}</small></div><button type="button" className="admin-danger-button" disabled={isPreview} onClick={() => { setConfirmation(request); setError(''); }}>{isPreview ? 'Unavailable in local preview' : 'Transfer admin access'} <ArrowLeftRight size={15} /></button></article>)}{!pending.length && <div className="admin-empty-state">No admin access requests are waiting.</div>}</div>
+      {confirmation && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target && !busy) setConfirmation(null); }}><section className="admin-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-handoff-confirm-title"><span className="admin-confirm-icon admin-confirm-icon-danger"><LockKeyhole size={22} /></span><small>FINAL CONFIRMATION / FULL TRANSFER</small><h3 id="admin-handoff-confirm-title">Transfer admin access?</h3><p><strong>{userSummaries[confirmation.requester_id]?.email || confirmation.requester_id}</strong> will become the only administrator. You will lose admin access immediately and must submit a new request to regain it.</p><div><button type="button" className="admin-secondary-button" onClick={() => setConfirmation(null)} disabled={busy}>Keep control</button><button type="button" className="admin-danger-button" onClick={performHandoff} disabled={busy}>{busy ? 'Transferring…' : 'Confirm transfer'}</button></div></section></div>}
     </div>
   );
 }
 
 function AuditView({ items, userSummaries, isPreview = false }) {
-  return <div className="admin-view-stack"><section className="admin-section-header"><div><small>SECURITY / TRACEABILITY</small><h2>Administrator audit log</h2><p>{isPreview ? 'These example audit entries are local demo data; preview interactions are not recorded on a server.' : 'Administrative changes are recorded server-side with the acting account and timestamp.'}</p></div></section><div className="admin-audit-table">{items.map((item) => <article className="admin-audit-row" key={item.id}><span className="admin-activity-icon"><Activity size={15} /></span><div><strong>{item.action.replaceAll('_', ' ')}</strong><small>{item.resource_type} · {item.resource_id || '—'}</small><small>{item.actor_email || userSummaries[item.actor_user_id]?.email || item.actor_user_id}</small></div><time>{formatDate(item.created_at)}</time></article>)}{!items.length && <div className="admin-empty-state">No audited actions have been recorded yet.</div>}</div></div>;
+  return <div className="admin-view-stack"><section className="admin-section-header"><div><small>CAMPUS CHANGES</small><h2>Change history</h2><p>{isPreview ? 'These are sample changes. Actions in this preview are not sent to a server.' : 'Review who changed campus information or access, and when the change happened.'}</p></div></section><div className="admin-audit-table">{items.map((item) => <article className="admin-audit-row" key={item.id}><span className="admin-activity-icon"><Activity size={15} /></span><div><strong>{(item.action || 'change').replaceAll('_', ' ')}</strong><small>{(item.resource_type || 'campus item').replaceAll('_', ' ')} · {item.resource_id || '—'}</small><small>{item.actor_email || userSummaries[item.actor_user_id]?.email || item.actor_user_id || 'Administrator'}</small></div><time>{formatDate(item.created_at)}</time></article>)}{!items.length && <div className="admin-empty-state">No changes have been recorded yet.</div>}</div></div>;
 }
 
 export default function AdminConsolePage({
@@ -406,21 +415,21 @@ export default function AdminConsolePage({
   return (
     <div className="admin-console-shell">
       <aside className="admin-console-sidebar">
-        <div className="admin-console-brand"><span className="admin-brand-mark"><span /><span /></span><div><strong>campustwin<span> / ops</span></strong><small>ADMIN CONSOLE</small></div></div>
-        <div className="admin-identity-card"><span>{getInitials(displayName)}</span><div><strong>{displayName}</strong><small>{isPreview ? 'DEVELOPER ADMIN PREVIEW' : 'CAMPUS ADMINISTRATOR'}</small></div><ShieldCheck size={16} /></div>
+        <div className="admin-console-brand"><span className="admin-brand-mark"><span /><span /></span><div><strong>CampusTwin</strong><small>ADMINISTRATION</small></div></div>
+        <div className="admin-identity-card"><span>{getInitials(displayName)}</span><div><strong>{displayName}</strong><small>{isPreview ? 'LOCAL SAMPLE PREVIEW' : 'ACTIVE ADMINISTRATOR'}</small></div><ShieldCheck size={16} /></div>
         <nav className="admin-console-nav" aria-label="Administrator navigation">
-          <p>CONTROL ROOM</p>
+          <p>OVERVIEW</p>
           {adminNavigation.slice(0, 1).map(({ id, label, icon: Icon }) => <button type="button" className={activeSection === id ? 'admin-nav-active' : ''} key={id} onClick={() => setActiveSection(id)}><Icon size={17} /><span>{label}</span>{activeSection === id && <ChevronRight size={14} />}</button>)}
-          <p>PORTAL CONTENT</p>
+          <p>CAMPUS CONTENT</p>
           {adminNavigation.slice(1, 7).map(({ id, label, icon: Icon }) => <button type="button" className={activeSection === id ? 'admin-nav-active' : ''} key={id} onClick={() => setActiveSection(id)}><Icon size={17} /><span>{label}</span>{activeSection === id && <ChevronRight size={14} />}</button>)}
-          <p>ACCESS & SECURITY</p>
+          <p>ACCESS & HISTORY</p>
           {adminNavigation.slice(7).map(({ id, label, icon: Icon }) => <button type="button" className={activeSection === id ? 'admin-nav-active' : ''} key={id} onClick={() => setActiveSection(id)}><Icon size={17} /><span>{label}</span>{id === 'leader-access' && leaderRequests.filter((item) => item.status === 'pending').length > 0 && <b>{leaderRequests.filter((item) => item.status === 'pending').length}</b>}{activeSection === id && <ChevronRight size={14} />}</button>)}
         </nav>
-        <div className="admin-console-sidebar-footer"><button type="button" onClick={onRefresh} disabled={isRefreshing}><RefreshCw size={15} className={isRefreshing ? 'admin-refresh-spin' : ''} />{isRefreshing ? 'Refreshing data…' : 'Refresh console'}</button><button type="button" onClick={onExit}><ArrowRight size={15} />Return to student portal</button><button type="button" onClick={onSignOut}><LogOut size={15} />{isPreview ? 'Exit Developer Mode' : 'Sign out'}</button></div>
+        <div className="admin-console-sidebar-footer"><button type="button" onClick={onRefresh} disabled={isRefreshing || isPreview} title={isPreview ? 'Sample data does not need refreshing' : undefined}><RefreshCw size={15} className={isRefreshing ? 'admin-refresh-spin' : ''} />{isPreview ? 'Sample data' : isRefreshing ? 'Refreshing data…' : 'Refresh data'}</button><button type="button" onClick={onExit}><ArrowRight size={15} />Return to portal</button><button type="button" onClick={onSignOut}><LogOut size={15} />{isPreview ? 'Exit Developer Mode' : 'Sign out'}</button></div>
       </aside>
       <main className="admin-console-main">
-        <header className="admin-console-topbar"><div><small>{isPreview ? 'LOCAL PREVIEW / ' : 'CAMPUS OPERATIONS / '}{activeNav?.label.toUpperCase() || 'CONTROL CENTER'}</small><h1>{activeNav?.label || 'Command center'}</h1></div><div className="admin-console-topbar-actions"><span className={`admin-live-status${isPreview ? ' admin-preview-status' : ''}`}><i />{isPreview ? 'PREVIEW ONLY' : 'ADMIN ACCESS ACTIVE'}</span><span className="admin-console-avatar" aria-hidden="true">{getInitials(displayName)}</span></div></header>
-        {isPreview && <aside className="admin-preview-banner" role="status"><LockKeyhole size={15} /><span>Developer Mode preview · changes stay in memory, expire when you leave, and never touch real administrator access or Supabase.</span></aside>}
+        <header className="admin-console-topbar"><div><small>{isPreview ? 'SAMPLE PREVIEW / ' : 'ADMINISTRATION / '}{activeNav?.label.toUpperCase() || 'OVERVIEW'}</small><h1>{activeNav?.label || 'Overview'}</h1></div><div className="admin-console-topbar-actions"><span className={`admin-live-status${isPreview ? ' admin-preview-status' : ''}`}><i />{isPreview ? 'SAMPLE DATA' : 'ADMIN ACTIVE'}</span><span className="admin-console-avatar" aria-hidden="true">{getInitials(displayName)}</span></div></header>
+        {isPreview && <aside className="admin-preview-banner" role="status"><LockKeyhole size={15} /><span>Sample preview only. Edits stay in memory and disappear when you exit or refresh. Nothing changes in real accounts or shared campus data.</span></aside>}
         {loadError && <aside className="admin-load-error" role="alert"><CircleAlert size={16} /><span>{loadError}</span><button type="button" onClick={onRefresh}>Retry</button></aside>}
         {activeSection === 'overview' && <Overview stats={stats} recentActivity={auditLog} onNavigate={setActiveSection} isPreview={isPreview} />}
         {section && <ContentManager key={activeSection} type={activeSection} baseContent={section.items} records={contentRecords} onSaveContent={onSaveContent} isPreview={isPreview} />}
