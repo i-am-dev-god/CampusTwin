@@ -1,5 +1,19 @@
 export const updateLogEntries = [
   {
+    version: 12,
+    id: 'club-leader-sitewide-discoverability',
+    title: 'Club leader profile in search and Developer Mode',
+    summary: 'Made the profile discoverable throughout the site and added a clearly local Club leader preview path in Developer Mode.',
+    reference: 'This update',
+    href: null,
+    changes: [
+      'Added a direct global-search result for the Club leader profile, searchable by club, leader, profile, or verification, with local-preview copy when no real request can be sent.',
+      'Added a Developer Mode-only Club leader preview selector that opens the profile without treating role selection as verification or permission.',
+      'Kept sidebar, account-avatar, Dashboard, and Clubs entry points working; the Developer Mode sign-in panel now explains where to find the profile.',
+      'Made search navigation honor reduced-motion preferences and updated the release notes and setup guide.',
+    ],
+  },
+  {
     version: 11,
     id: 'club-leader-profile-discoverability-and-motion',
     title: 'Club leader profile across the portal',

@@ -374,7 +374,8 @@ function SidebarPlan({ event, joinedClubs, registeredCount, navigate, onOpenEven
 function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, isOpen, onClose, onFeedback, eventList, registeredEvents, clubsJoined, roleMode, onRoleChange, onOpenEvent, onOpenClub, profileName, profileEmail, profileRoleLabel, profileInitials, onSignOut, developerMode, onRestartPreview }) {
   const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
   const roleSwitcherRef = useRef(null);
-  const CurrentRoleIcon = roleMode === 'class-representative' ? ShieldCheck : GraduationCap;
+  const CurrentRoleIcon = roleMode === 'class-representative' ? ShieldCheck : roleMode === 'club-leader' ? UsersRound : GraduationCap;
+  const currentRoleLabel = roleMode === 'class-representative' ? 'Class representative' : roleMode === 'club-leader' ? 'Club leader preview' : 'Student';
   const now = Date.now();
 
   useEffect(() => {
@@ -412,7 +413,7 @@ function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, is
         <div className="role-switcher-wrap" ref={roleSwitcherRef}>
           <button className="campus-switcher" type="button" onClick={() => setIsRoleMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={isRoleMenuOpen} aria-controls="role-mode-menu">
             <span className="campus-switcher-icon"><CurrentRoleIcon size={17} /></span>
-            <span className="campus-switcher-copy"><small>{developerMode ? 'DEVELOPER PREVIEW · LOCAL' : 'VIEW AS · DEMO MODE'}</small><strong>{roleMode === 'class-representative' ? 'Class representative' : 'Student'}</strong></span>
+            <span className="campus-switcher-copy"><small>{developerMode ? 'DEVELOPER PREVIEW · LOCAL' : 'VIEW AS · DEMO MODE'}</small><strong>{currentRoleLabel}</strong></span>
             <ChevronDown size={15} className={`campus-switcher-chevron${isRoleMenuOpen ? ' role-menu-chevron-open' : ''}`} />
           </button>
           {isRoleMenuOpen && (
@@ -428,7 +429,12 @@ function Sidebar({ activePage, navigate, unreadCount, unreadClassUpdateCount, is
                 <span className="role-menu-option-copy"><strong>Class representative</strong><small>Post and manage class updates</small></span>
                 {roleMode === 'class-representative' && <Check size={15} className="role-menu-option-check" />}
               </button>
-              <p className="role-menu-note">Demo role only · this does not grant real permissions.</p>
+              {developerMode && <button className={`role-menu-option${roleMode === 'club-leader' ? ' role-menu-option-active' : ''}`} role="menuitemradio" aria-checked={roleMode === 'club-leader'} onClick={() => { onRoleChange('club-leader'); setIsRoleMenuOpen(false); onClose(); navigate('leaderProfile'); }}>
+                <span className="role-menu-option-icon"><UsersRound size={16} /></span>
+                <span className="role-menu-option-copy"><strong>Club leader preview</strong><small>Open the local profile and verification-request flow</small></span>
+                {roleMode === 'club-leader' && <Check size={15} className="role-menu-option-check" />}
+              </button>}
+              <p className="role-menu-note">Preview role only · this does not verify leadership or grant permissions.</p>
             </div>
           )}
         </div>
@@ -551,7 +557,7 @@ function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotification
       <div className="topbar-leading">
         <button className="icon-button mobile-menu-button" onClick={onMobileMenu} aria-label="Open navigation"><Menu size={20} /></button>
         <BrandMark small />
-        <div className="topbar-page-label"><span className={developerMode ? 'topbar-developer-label' : undefined}>{developerMode ? `DEVELOPER MODE · ${roleMode === 'class-representative' ? 'CLASS REP' : 'LOCAL ONLY'}` : profileRole === 'club-leader' ? 'CLUB LEADER PROFILE' : roleMode === 'class-representative' ? 'CLASS REP · DEMO' : `STUDENT PORTAL${authConfigured ? '' : ' · DEMO MODE'}`}</span><strong>{pageLabels[activePage] || 'Dashboard'}</strong></div>
+        <div className="topbar-page-label"><span className={developerMode ? 'topbar-developer-label' : undefined}>{developerMode ? `DEVELOPER MODE · ${roleMode === 'class-representative' ? 'CLASS REP' : roleMode === 'club-leader' ? 'CLUB LEADER PREVIEW' : 'LOCAL ONLY'}` : profileRole === 'club-leader' ? 'CLUB LEADER · SELECTED' : roleMode === 'class-representative' ? 'CLASS REP · DEMO' : `STUDENT PORTAL${authConfigured ? '' : ' · DEMO MODE'}`}</span><strong>{pageLabels[activePage] || 'Dashboard'}</strong></div>
       </div>
 
       <div className="topbar-search-wrap" ref={searchRef}>
@@ -561,7 +567,7 @@ function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotification
             ref={inputRef}
             type="search"
             value={searchValue}
-            placeholder="Search events, services, notices..."
+            placeholder="Search clubs, events, leader profile, services..."
             aria-label="Search campus"
             onChange={(event) => { setSearchValue(event.target.value); setSearchOpen(true); }}
             onFocus={() => setSearchOpen(true)}
@@ -584,8 +590,8 @@ function Topbar({ activePage, roleMode, profileRole, unreadCount, onNotification
                 <span className="search-result-copy"><strong>{result.title}</strong><small>{result.typeLabel}</small></span>
                 <ArrowUpRight size={14} />
               </button>
-            )) : <div className="search-empty">No results found. Search events, groups, services, or notices.</div>}
-            <div className="search-footer">Search results use sample campus data.</div>
+            )) : <div className="search-empty">No results found. Try a club, event, service, notice, or leader verification.</div>}
+            <div className="search-footer">Search campus content and club-leader profile access.</div>
           </div>
         )}
       </div>
@@ -1631,7 +1637,7 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   const [clubsJoined, setClubsJoined] = useStoredSet(getScopedStorageKey('campustwin-joined-clubs', user), ['first-principles']);
   const [registeredEvents, setRegisteredEvents] = useStoredSet(getScopedStorageKey('campustwin-registered-events', user), []);
   const [readAnnouncements, setReadAnnouncements] = useStoredSet(getScopedStorageKey('campustwin-read-notices', user), ['open-studio']);
-  const [roleMode, setRoleMode] = useStoredValue(getScopedStorageKey('campustwin-role-mode', user), 'student', ['student', 'class-representative']);
+  const [roleMode, setRoleMode] = useStoredValue(getScopedStorageKey('campustwin-role-mode', user), 'student', ['student', 'class-representative', 'club-leader']);
   const [completedClassTasks, setCompletedClassTasks] = useStoredSet(getScopedStorageKey('campustwin-completed-class-tasks', user), []);
   const [classUpdates, setClassUpdates] = useStoredList(getScopedStorageKey('campustwin-class-updates', user), initialClassUpdates, normalizeClassUpdates);
   const [seenClassUpdates, setSeenClassUpdates] = useStoredSet(getScopedStorageKey('campustwin-seen-class-updates', user), initialClassUpdates.map((item) => item.id));
@@ -1644,6 +1650,9 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   const toastTimeoutRef = useRef(null);
   const modalCloseTimerRef = useRef(null);
   const modalCloseLockRef = useRef(false);
+  const activeProfileRole = developerMode && roleMode === 'club-leader'
+    ? 'club-leader'
+    : user?.user_metadata?.campustwin_profile_role;
 
   useEffect(() => {
     setClassUpdates((current) => {
@@ -1785,13 +1794,14 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
     const query = searchValue.trim().toLowerCase();
     if (!query) return [];
     const allResults = [
+      { id: 'club-leader-profile', title: 'Club leader profile', detail: developerMode || !authConfigured ? 'Explore the local profile and browser-only request flow; a preview role is not verification.' : 'Request club or core-team verification, check your status, and find club-management tools.', type: 'leaderProfile', typeLabel: developerMode || !authConfigured ? 'Profile · local preview only' : 'Your profile · club verification', icon: 'ShieldCheck', color: 'lime' },
       ...eventList.map((item) => ({ id: item.id, title: item.title, detail: item.summary, type: 'event', typeLabel: `Event · ${item.category}`, icon: item.icon, color: item.color, item })),
       ...clubs.map((item) => ({ id: item.id, title: item.name, detail: `${item.category} ${item.description}`, type: 'club', typeLabel: `Community · ${item.category}`, icon: item.icon, color: item.color, item })),
       ...directory.map((item) => ({ id: item.id, title: item.name, detail: `${item.category} ${item.detail}`, type: 'directory', typeLabel: `Directory · ${item.category}`, icon: item.icon, color: item.color, item })),
       ...announcements.map((item) => ({ id: item.id, title: item.title, detail: `${item.category} ${item.body}`, type: 'notice', typeLabel: `Announcement · ${item.category}`, icon: item.icon, color: item.color, item })),
     ];
     return allResults.filter((item) => `${item.title} ${item.detail}`.toLowerCase().includes(query)).slice(0, 6);
-  }, [eventList, searchValue]);
+  }, [authConfigured, developerMode, eventList, searchValue]);
 
   const showToast = useCallback((message) => {
     setToast(message);
@@ -1923,19 +1933,21 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   }, [navigate, setNoticeRead, showModal]);
 
   const chooseSearchResult = useCallback((result) => {
-    const targetPage = result.type === 'notice' ? 'announcements' : result.type === 'event' ? 'events' : result.type === 'club' ? 'clubs' : 'directory';
+    const targetPage = result.type === 'leaderProfile' ? 'leaderProfile' : result.type === 'notice' ? 'announcements' : result.type === 'event' ? 'events' : result.type === 'club' ? 'clubs' : 'directory';
     setSearchOpen(false);
     setSearchValue('');
     if (activePage !== targetPage) setIsPageTransitionSettled(false);
     setActivePage(targetPage);
     setIsMobileNavOpen(false);
+    setIsNotificationsOpen(false);
     if (result.type === 'event') showModal({ type: 'event', item: result.item });
     if (result.type === 'club') showModal({ type: 'club', item: result.item });
     if (result.type === 'notice') {
       setNoticeRead(result.id);
       showModal({ type: 'notice', item: result.item });
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    window.scrollTo({ top: 0, behavior });
   }, [activePage, setNoticeRead, showModal]);
 
   const openFeedback = useCallback(() => showModal({ type: 'feedback' }), [showModal]);
@@ -1995,13 +2007,13 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
   const canPostClubEvents = developerMode; // A local-only capability for the Developer Mode preview; not real authorization.
   let currentPage;
   if (activePage === 'events') currentPage = <EventsPage onOpenEvent={openEvent} registeredEvents={registeredEvents} eventList={eventList} />;
-  else if (activePage === 'clubs') currentPage = <ClubsPage clubsJoined={clubsJoined} onToggleClub={(club) => { const wasJoined = clubsJoined.has(club.id); toggleClub(club); if (!wasJoined) showToast(`Your membership status for ${club.name} was updated.`); }} onOpenClub={openClub} onOpenEvent={openEvent} eventList={eventList} onPostEvent={canPostClubEvents ? openPostEvent : undefined} profileRole={user?.user_metadata?.campustwin_profile_role} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
-  else if (activePage === 'leaderProfile') currentPage = <ClubLeaderProfilePage user={user} developerMode={developerMode} />;
+  else if (activePage === 'clubs') currentPage = <ClubsPage clubsJoined={clubsJoined} onToggleClub={(club) => { const wasJoined = clubsJoined.has(club.id); toggleClub(club); if (!wasJoined) showToast(`Your membership status for ${club.name} was updated.`); }} onOpenClub={openClub} onOpenEvent={openEvent} eventList={eventList} onPostEvent={canPostClubEvents ? openPostEvent : undefined} profileRole={activeProfileRole} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
+  else if (activePage === 'leaderProfile') currentPage = <ClubLeaderProfilePage user={user} developerMode={developerMode} previewLeaderMode={developerMode && roleMode === 'club-leader'} />;
   else if (activePage === 'class') currentPage = <ClassPage roleMode={roleMode} classUpdates={classUpdates} unreadClassUpdateIds={unreadClassUpdateIds} completedTasks={completedClassTasks} onToggleTask={toggleClassTask} onPostUpdate={openPostClassUpdate} onRemoveUpdate={removeClassUpdate} onMarkUpdatesRead={markAllClassUpdatesRead} clockNow={clockNow} />;
   else if (activePage === 'directory') currentPage = <DirectoryPage />;
   else if (activePage === 'announcements') currentPage = <AnnouncementsPage readAnnouncements={readAnnouncements} onReadNotice={setNoticeRead} onAllRead={markAllRead} onOpenNotice={(item, origin) => showModal({ type: 'notice', item, origin })} />;
   else if (activePage === 'updateLog') currentPage = <UpdateLogPage />;
-  else currentPage = <OverviewPage navigate={navigate} onOpenEvent={openEvent} onOpenNotice={openNotice} registeredEvents={registeredEvents} readAnnouncements={readAnnouncements} eventList={eventList} unreadClassUpdates={unreadClassUpdates} displayName={displayName} profileRole={user?.user_metadata?.campustwin_profile_role} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
+  else currentPage = <OverviewPage navigate={navigate} onOpenEvent={openEvent} onOpenNotice={openNotice} registeredEvents={registeredEvents} readAnnouncements={readAnnouncements} eventList={eventList} unreadClassUpdates={unreadClassUpdates} displayName={displayName} profileRole={activeProfileRole} onOpenLeaderProfile={() => navigate('leaderProfile')} isLocalPreview={developerMode || !authConfigured} />;
 
   const hasLiveCardOrigin = Boolean(modal?.origin?.element?.isConnected);
   const isOriginModalClosing = Boolean(isModalClosing && modal?.origin && typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function');
@@ -2009,7 +2021,7 @@ function CampusTwinWorkspace({ user, authConfigured, onSignOut, developerMode = 
 
   return (
     <div className={`app-shell${isModalClosing ? ' app-shell-modal-closing' : ''}${isOriginModalClosing ? ' app-shell-modal-origin-closing' : ''}${usesSharedCardExpansion ? ' app-shell-modal-origin-active' : ''}`}>
-      <Sidebar activePage={activePage} navigate={navigate} unreadCount={unreadCount} unreadClassUpdateCount={unreadClassUpdates.length} isOpen={isMobileNavOpen} onClose={() => setIsMobileNavOpen(false)} onFeedback={openFeedback} eventList={eventList} registeredEvents={registeredEvents} clubsJoined={clubsJoined} roleMode={roleMode} onRoleChange={setRoleMode} onOpenEvent={openEvent} onOpenClub={openClub} profileName={displayName} profileEmail={developerMode ? 'Developer mode · local only' : user?.email || 'Local demo · not signed in'} profileRoleLabel={developerMode ? '' : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader profile' : 'Student account'} profileInitials={userInitials} onSignOut={developerMode ? onExitDeveloperMode : authConfigured ? signOut : undefined} developerMode={developerMode} onRestartPreview={restartPreview} />
+      <Sidebar activePage={activePage} navigate={navigate} unreadCount={unreadCount} unreadClassUpdateCount={unreadClassUpdates.length} isOpen={isMobileNavOpen} onClose={() => setIsMobileNavOpen(false)} onFeedback={openFeedback} eventList={eventList} registeredEvents={registeredEvents} clubsJoined={clubsJoined} roleMode={roleMode} onRoleChange={setRoleMode} onOpenEvent={openEvent} onOpenClub={openClub} profileName={displayName} profileEmail={developerMode ? 'Developer mode · local only' : user?.email || 'Local demo · not signed in'} profileRoleLabel={developerMode ? (roleMode === 'club-leader' ? 'Club leader preview · local only' : '') : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader · self-reported' : 'Student account'} profileInitials={userInitials} onSignOut={developerMode ? onExitDeveloperMode : authConfigured ? signOut : undefined} developerMode={developerMode} onRestartPreview={restartPreview} />
       <div className="workspace">
         <Topbar
           activePage={activePage}
