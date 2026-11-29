@@ -83,7 +83,7 @@ function formatDate(value) {
   return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export default function ClubLeaderProfilePage({ user, developerMode = false }) {
+export default function ClubLeaderProfilePage({ user, developerMode = false, previewLeaderMode = false }) {
   const isLocalOnly = developerMode || !user?.id || !isSupabaseConfigured;
   const localRequestKey = getLocalRequestKey(user);
   const [requests, setRequests] = useState(() => (isLocalOnly ? loadLocalRequests(localRequestKey) : []));
@@ -150,7 +150,9 @@ export default function ClubLeaderProfilePage({ user, developerMode = false }) {
     return () => { isMounted = false; };
   }, [isLocalOnly, user?.id]);
 
-  const accountRole = developerMode ? 'Developer preview' : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader' : 'Student';
+  const accountRole = developerMode
+    ? previewLeaderMode ? 'Club leader preview' : 'Developer preview'
+    : user?.user_metadata?.campustwin_profile_role === 'club-leader' ? 'Club leader' : 'Student';
   const accountRoleSuffix = developerMode ? ' · local only' : accountRole === 'Club leader' ? ' · selected' : user?.id ? ' account' : ' · local profile';
   const name = getProfileName(user);
   const hasVerifiedClub = requests.some((request) => request.status === 'approved');

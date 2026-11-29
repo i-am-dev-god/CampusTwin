@@ -223,7 +223,7 @@ export default function AuthScreen({ client, isPasswordRecovery = false, onPassw
                 <span className="auth-dev-icon"><Code2 size={16} /></span>
                 <span><strong id="auth-dev-title">Developer preview</strong><small>LOCAL ONLY · NO ACCOUNT REQUIRED</small></span>
               </div>
-              <p>Explore every current prototype control as CampusTwin Developer. No Supabase account or session is created; preview changes stay in this browser. “Start from start” in the preview returns to Dashboard and keeps saved browser data.</p>
+              <p>Explore every current prototype control as CampusTwin Developer. Open the Club leader profile from the sidebar or search “leader.” Requests stay in this browser; the preview role does not verify leadership or grant permissions. No Supabase account or session is created. “Start from start” returns to Dashboard and keeps saved preview data.</p>
               <div className="auth-dev-actions">
                 <button type="button" onClick={onStartDeveloperMode}>Start Developer Mode <ArrowRight size={15} /></button>
               </div>
